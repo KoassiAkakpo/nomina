@@ -26,11 +26,11 @@ First e2e run on a new machine: `npx playwright install chromium`.
 
 ## Stack
 
-Vite 8, React 19, TypeScript 7, Tailwind CSS 4 (via `@tailwindcss/vite`, no tailwind config file), vite-plugin-pwa (Workbox `generateSW`, `autoUpdate`), pdf-lib, SheetJS, fflate, Comlink. Vitest for unit tests, Playwright for e2e, oxlint for linting.
+Vite 8, React 19, TypeScript 7, Tailwind CSS 4 (via `@tailwindcss/vite`, no tailwind config file), vite-plugin-pwa (Workbox `generateSW`, `autoUpdate`), pdf-lib, pdfjs-dist (text extraction), SheetJS, fflate, Comlink. Vitest for unit tests, Playwright for e2e, oxlint for linting.
 
 - **SheetJS is vendored** as [vendor/xlsx-0.20.3.tgz](vendor/xlsx-0.20.3.tgz). The `xlsx` package on npm is stale and npm 12 refuses remote tarball URLs, so to upgrade: download the new tgz from cdn.sheetjs.com into `vendor/` and `npm install ./vendor/xlsx-<version>.tgz`.
 - **shadcn/ui** (Radix base) lives in [src/components/ui/](src/components/ui/). Add components with `npx shadcn@latest add <component>`. After adding, check that the new files import `cn` from `@/lib/utils`: the CLI once rewrote them to import from the unrelated npm package `cn`, and that package must not come back. The `@/` alias must stay declared in the root [tsconfig.json](tsconfig.json) too, or the CLI writes files into a literal `@/` folder. Use the theme tokens (`text-muted-foreground`, `bg-primary`, `border-destructive`…) rather than raw Tailwind colors.
-- Planned but not installed yet, add them when the feature needs them: `pdfjs-dist` (page previews, text extraction), `exifr` (photo metadata), `zustand` (state), `idb-keyval` (saved templates).
+- Planned but not installed yet, add them when the feature needs them: `exifr` (photo metadata), `zustand` (state), `idb-keyval` (saved templates).
 - PWA icons in `public/` were generated from `public/favicon.svg` with `npx @vite-pwa/assets-generator --preset minimal-2023`. Regenerate them if the logo changes.
 
 ## Architecture
@@ -48,7 +48,7 @@ Keep `src/lib/` free of DOM and React so it stays testable in Node. Features cal
 
 Each feature keeps its logic in a pure `plan.ts` (inputs → what will be produced, with errors and warnings and a `ready` flag) and its page only holds state and renders the plan. Test the plan with Vitest, and the full flow with Playwright in `e2e/` (fixtures are generated in the test with pdf-lib and SheetJS, no binary files committed). Playwright can't drive the native folder picker, so [e2e/batch-rename.spec.ts](e2e/batch-rename.spec.ts) replaces `window.showDirectoryPicker` with the browser's private storage (OPFS), which exposes the same directory API.
 
-**Bundle size matters (it's a PWA, everything is precached).** pdf-lib (~430 kB) must only be reached from the worker, and SheetJS (~360 kB) is loaded with a dynamic `import()` when the user adds a spreadsheet. That's why pure helpers live in their own files ([src/lib/pdf/ranges.ts](src/lib/pdf/ranges.ts), [src/lib/pdf/errors.ts](src/lib/pdf/errors.ts)): importing anything from `split.ts` in UI code pulls pdf-lib into the main bundle. Check `npm run build` output after adding imports.
+**Bundle size matters (it's a PWA, everything is precached).** pdf-lib (~430 kB) must only be reached from the worker, SheetJS (~360 kB) is loaded with a dynamic `import()` when the user adds a spreadsheet, and so is pdf.js (~470 kB plus its 1.3 MB worker) when the user picks the text mode. The Workbox `globPatterns` in [vite.config.ts](vite.config.ts) include `.mjs` so pdf.js's worker is precached and the text mode works offline. That's why pure helpers live in their own files ([src/lib/pdf/ranges.ts](src/lib/pdf/ranges.ts), [src/lib/pdf/errors.ts](src/lib/pdf/errors.ts)): importing anything from `split.ts` in UI code pulls pdf-lib into the main bundle. Check `npm run build` output after adding imports.
 
 ### Name template engine ([src/lib/template/](src/lib/template/))
 
@@ -68,6 +68,11 @@ The engine is generic: it knows nothing about counters, files or Excel. Each fea
 Page ranges are **1-based and inclusive**. `rangesForRows()` spreads pages evenly across Excel rows and throws when it doesn't divide. `splitPdf()` loads the source once, emits one PDF per range and reports progress. In the browser, go through `pdfWorker()` ([src/workers/pdf.ts](src/workers/pdf.ts)): `splitToZip()` splits and zips inside the worker and transfers back a single buffer. Pass progress callbacks wrapped in Comlink's `proxy()`.
 
 Errors crossing the worker boundary lose their class, so `describePdfError()` matches on the message (encrypted PDF, not a PDF).
+
+Pages are assigned to rows in one of two modes (`PageAssignment` in [plan.ts](src/features/pdf-split/plan.ts)):
+
+- `egal`: `rangesForRows()`, evenly and in order.
+- `texte`: [src/platform/pdf-text.ts](src/platform/pdf-text.ts) extracts each page's text with pdf.js (lazy-loaded, it runs its own worker, so it's not in our Comlink worker), then the pure [src/lib/pdf/match.ts](src/lib/pdf/match.ts) `matchPages()` finds, for each page, the row whose chosen column values all appear in it as whole words (case, accents and punctuation ignored by `normalizeText()`). The longest match wins, a tie is reported as ambiguous. Unmatched pages continue the previous row's file, pages before the first match are set aside. Ambiguous pages, rows found in two separate places and text-less PDFs block the split; rows not found only produce a warning and no file (`notFound`, excluded from dedupe).
 
 The page is [src/features/pdf-split/](src/features/pdf-split/). `buildSplitPlan()` adds the builtin variables `n`, `pages` and `date` to each Excel row, unless a column already has that name (the column wins). It works without a page count, so names can be previewed before the PDF is loaded.
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildSplitPlan, defaultTemplate } from './plan'
+import { buildSplitPlan, defaultTemplate, suggestMatchColumns } from './plan'
 
 const rows = [
   { Nom: 'Ba', Prénom: 'Awa' },
@@ -56,5 +56,59 @@ describe('buildSplitPlan sans PDF', () => {
     expect(plan.ready).toBe(false)
     expect(plan.pagesError).toBeUndefined()
     expect(plan.items[0]).toMatchObject({ fileName: 'Ba.pdf', range: undefined })
+  })
+})
+
+describe('buildSplitPlan en mode texte', () => {
+  const people = [
+    { Matricule: 'A12', Nom: 'Ba', Prénom: 'Awa' },
+    { Matricule: 'B7', Nom: 'Diop', Prénom: 'Moussa' },
+    { Matricule: 'C3', Nom: 'Ba', Prénom: 'Fatou' },
+  ]
+  const texte = (pageTexts?: string[], columns = ['Nom', 'Prénom']) => ({ mode: 'texte' as const, columns, pageTexts })
+
+  it('attribue les pages d’après leur texte', () => {
+    const plan = buildSplitPlan({
+      rows: people,
+      template: '{Nom} {Prénom} p{pages}',
+      assignment: texte(['Fatou BA', 'suite', 'Moussa DIOP', 'Awa Ba']),
+    })
+    expect(plan.ready).toBe(true)
+    expect(plan.fileCount).toBe(3)
+    expect(plan.pagesPerFile).toBeUndefined()
+    expect(plan.items.map((i) => i.fileName)).toEqual(['Ba Awa p4.pdf', 'Diop Moussa p3.pdf', 'Ba Fatou p1-2.pdf'])
+  })
+
+  it('signale les lignes introuvables sans bloquer', () => {
+    const plan = buildSplitPlan({ rows: people, template: '{Nom}', assignment: texte(['Awa Ba', 'Fatou Ba']) })
+    expect(plan.ready).toBe(true)
+    expect(plan.fileCount).toBe(2)
+    expect(plan.items[1]).toMatchObject({ notFound: true, range: undefined })
+    // La ligne introuvable ne compte pas dans les doublons.
+    expect(plan.items.map((i) => i.fileName)).toEqual(['Ba.pdf', 'Diop.pdf', 'Ba (2).pdf'])
+  })
+
+  it('bloque sur une page ambiguë', () => {
+    const plan = buildSplitPlan({ rows: people, template: '{Nom}', assignment: texte(['Ba'], ['Nom']) })
+    expect(plan.ready).toBe(false)
+    expect(plan.pagesError).toMatch(/page 1 \(lignes 1, 3\)/)
+  })
+
+  it('bloque sur un PDF sans texte ou sans colonne choisie', () => {
+    expect(buildSplitPlan({ rows: people, template: '{Nom}', assignment: texte(['', '']) }).pagesError).toMatch(/scan/)
+    expect(buildSplitPlan({ rows: people, template: '{Nom}', assignment: texte(['Awa Ba'], []) }).pagesError).toMatch(/au moins une colonne/)
+  })
+
+  it('n’est pas prêt tant que le texte n’est pas extrait', () => {
+    const plan = buildSplitPlan({ rows: people, template: '{Nom}', assignment: texte() })
+    expect(plan).toMatchObject({ ready: false, pagesError: undefined })
+    expect(plan.items[0].notFound).toBe(false)
+  })
+})
+
+describe('suggestMatchColumns', () => {
+  it('propose la première colonne aux valeurs uniques', () => {
+    expect(suggestMatchColumns(['Nom', 'Matricule'], [{ Nom: 'Ba', Matricule: 1 }, { Nom: 'Ba', Matricule: 2 }])).toEqual(['Matricule'])
+    expect(suggestMatchColumns(['Nom'], [{ Nom: 'Ba' }, { Nom: 'Ba' }])).toEqual(['Nom'])
   })
 })

@@ -11,6 +11,10 @@ export default defineConfig({
     tailwindcss(),
     VitePWA({
       registerType: 'autoUpdate',
+      workbox: {
+        // .mjs pour le worker de pdf.js, sinon le mode « d'après le texte » ne marche pas hors ligne.
+        globPatterns: ['**/*.{js,mjs,css,html,ico,png,svg,webmanifest}'],
+      },
       includeAssets: ['favicon.svg', 'favicon.ico', 'apple-touch-icon-180x180.png'],
       manifest: {
         name: 'Nomina',

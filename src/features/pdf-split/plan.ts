@@ -1,7 +1,9 @@
 import type { Cell } from '@/lib/excel/read'
+import { formatPageList, matchPages, normalizeText, type PageMatch } from '@/lib/pdf/match'
 import { rangesForRows, type PageRange } from '@/lib/pdf/ranges'
 import {
   dedupeFileNames,
+  formatDate,
   normalizeKey,
   parseTemplate,
   renderTemplate,
@@ -27,6 +29,8 @@ export interface PlanItem {
   empty: string[]
   /** Nom modifié pour éviter un doublon. */
   deduped: boolean
+  /** Mode texte : la ligne n'a été trouvée sur aucune page, aucun fichier ne sera créé. */
+  notFound: boolean
 }
 
 export interface SplitPlan {
@@ -36,26 +40,57 @@ export interface SplitPlan {
   templateError?: { message: string; position?: number }
   /** Variables du modèle qui ne correspondent à aucune colonne. */
   unknownVariables: string[]
+  /** Mode texte : résultat de la recherche des lignes dans les pages. */
+  match?: PageMatch
+  /** Nombre de fichiers qui seront créés. */
+  fileCount: number
   ready: boolean
 }
+
+/**
+ * Comment les pages sont attribuées aux lignes :
+ * - `egal` : à parts égales et dans l'ordre ;
+ * - `texte` : chaque page va à la ligne dont les valeurs des `columns` apparaissent dans son texte.
+ *   `pageTexts` est absent tant que le texte n'a pas été extrait.
+ */
+export type PageAssignment = { mode: 'egal' } | { mode: 'texte'; columns: string[]; pageTexts?: string[] }
 
 export interface SplitPlanInput {
   /** Absent tant que le PDF n'est pas chargé : on peut déjà prévisualiser les noms. */
   pageCount?: number
   rows: Record<string, Cell>[]
   template: string
+  assignment?: PageAssignment
   now?: Date
 }
 
-export function buildSplitPlan({ pageCount, rows, template, now = new Date() }: SplitPlanInput): SplitPlan {
-  let ranges: PageRange[] | undefined
+export function buildSplitPlan({
+  pageCount,
+  rows,
+  template,
+  assignment = { mode: 'egal' },
+  now = new Date(),
+}: SplitPlanInput): SplitPlan {
+  let ranges: (PageRange | undefined)[] | undefined
   let pagesError: string | undefined
-  if (pageCount !== undefined) {
-    try {
-      ranges = rangesForRows(pageCount, rows.length)
-    } catch (e) {
-      pagesError = (e as Error).message
+  let match: PageMatch | undefined
+  if (assignment.mode === 'egal') {
+    if (pageCount !== undefined) {
+      try {
+        ranges = rangesForRows(pageCount, rows.length)
+      } catch (e) {
+        pagesError = (e as Error).message
+      }
     }
+  } else if (assignment.columns.length === 0) {
+    pagesError = 'Choisis au moins une colonne à chercher dans les pages.'
+  } else if (assignment.pageTexts) {
+    match = matchPages(
+      assignment.pageTexts,
+      rows.map((row) => assignment.columns.map((c) => cellToText(row[c]))),
+    )
+    pagesError = matchError(match)
+    ranges = match.ranges
   }
 
   let tokens: Token[] | undefined
@@ -80,25 +115,68 @@ export function buildSplitPlan({ pageCount, rows, template, now = new Date() }: 
     return { base: sanitizeBaseName(output), empty, range }
   })
 
-  const wanted = rendered.map((r) => `${r.base}.pdf`)
-  const finalNames = tokens ? dedupeFileNames(wanted) : wanted.map(() => '')
+  // Une ligne introuvable ne crée pas de fichier : elle ne doit pas prendre son nom à une autre.
+  const notFound = rendered.map((r) => match !== undefined && r.range === undefined)
+  const wanted = rendered.map((r) => (tokens ? `${r.base}.pdf` : ''))
+  const deduped = tokens ? dedupeFileNames(wanted.filter((_, i) => !notFound[i])) : []
+  let next = 0
+  const finalNames = wanted.map((name, i) => (notFound[i] || !tokens ? name : deduped[next++]))
   const items = rendered.map((r, i) => ({
     n: i + 1,
     range: r.range,
     fileName: finalNames[i],
     empty: r.empty,
     deduped: finalNames[i] !== wanted[i],
+    notFound: notFound[i],
   }))
 
   const unknownVariables = [...unknown]
+  const first = ranges?.[0]
+  const fileCount = items.filter((i) => i.range).length
   return {
     items,
-    pagesPerFile: ranges && ranges.length > 0 ? ranges[0].end - ranges[0].start + 1 : undefined,
+    pagesPerFile: assignment.mode === 'egal' && first ? first.end - first.start + 1 : undefined,
     pagesError,
     templateError,
     unknownVariables,
-    ready: ranges !== undefined && !templateError && unknownVariables.length === 0 && items.length > 0,
+    match,
+    fileCount,
+    ready: ranges !== undefined && !pagesError && !templateError && unknownVariables.length === 0 && fileCount > 0,
   }
+}
+
+/** Ce qui empêche de découper en mode texte. Les lignes introuvables ne bloquent pas : elles sont signalées. */
+function matchError(m: PageMatch): string | undefined {
+  if (m.noText) return 'Ce PDF ne contient pas de texte lisible (c’est peut-être un scan). Utilise la répartition à parts égales.'
+  if (m.ambiguousPages.length > 0) {
+    const list = m.ambiguousPages.map((a) => `page ${a.page} (lignes ${a.rows.join(', ')})`).join(', ')
+    return `Plusieurs lignes correspondent à la même page : ${list}. Ajoute une colonne à chercher pour les distinguer.`
+  }
+  if (m.scatteredRows.length > 0) {
+    const list = m.scatteredRows.map((s) => `ligne ${s.row} (pages ${formatPageList(s.pages)})`).join(', ')
+    return `Une même ligne est trouvée à plusieurs endroits du PDF : ${list}.`
+  }
+  if (m.ranges.every((r) => !r)) return 'Aucune ligne de l’Excel n’a été trouvée dans le texte des pages. Vérifie les colonnes choisies.'
+  return undefined
+}
+
+function cellToText(cell: Cell | undefined): string {
+  if (cell === null || cell === undefined) return ''
+  if (cell instanceof Date) return formatDate(cell, 'JJ/MM/AAAA')
+  return String(cell)
+}
+
+/**
+ * Colonne proposée pour le mode texte : la première dont toutes les valeurs sont remplies
+ * et différentes (un matricule, un nom complet…), sinon la première colonne.
+ */
+export function suggestMatchColumns(columns: string[], rows: Record<string, Cell>[]): string[] {
+  const unique = columns.find((c) => {
+    const values = rows.map((r) => normalizeText(cellToText(r[c])))
+    return values.every(Boolean) && new Set(values).size === values.length
+  })
+  const pick = unique ?? columns[0]
+  return pick ? [pick] : []
 }
 
 function withBuiltins(row: Record<string, Cell>, n: number, range: PageRange | undefined, now: Date): TemplateVars {

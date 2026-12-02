@@ -27,19 +27,29 @@ On upload un fichier PDF de plusieurs pages à découper individuellement. Chaqu
 
 Fonctionnement :
 
-1. On ajoute le PDF et le fichier Excel (.xlsx, .xls, .ods ou .csv), par glisser-déposer ou en cliquant. Si le classeur a plusieurs feuilles, on choisit la bonne.
+1. On ajoute le PDF et le fichier Excel (.xlsx, .xls, .ods ou .csv), par glisser-déposer ou en cliquant. Si le classeur a plusieurs feuilles, on choisit la bonne. On choisit ensuite comment répartir les pages (voir plus bas).
 2. On écrit le modèle de nom. Un clic sur une colonne l'insère à l'endroit du curseur. Variables en plus : `{n:001}` (numéro de ligne), `{pages}` (ex. 4-6), `{date:AAAA-MM-JJ}`. Une colonne Excel du même nom a la priorité.
 3. L'aperçu montre, ligne par ligne, les pages et le nom du fichier, avec les cases vides et les doublons renommés.
 4. On télécharge un ZIP avec tous les PDF.
 
-Règles :
+Deux façons de répartir les pages :
 
-- Les pages sont réparties à parts égales et dans l'ordre (30 pages pour 10 lignes donnent 3 pages par fichier). Si le compte ne tombe pas juste, la découpe est bloquée avec une explication.
+- **À parts égales, dans l'ordre** : 30 pages pour 10 lignes donnent 3 pages par fichier. Si le compte ne tombe pas juste, la découpe est bloquée avec une explication.
+- **D'après le texte des pages** : on choisit une ou plusieurs colonnes (nom, prénom, matricule…). Chaque page va à la ligne dont toutes les valeurs apparaissent dans son texte, en mots entiers, sans tenir compte des majuscules ni des accents. Le PDF peut être dans le désordre, et une page en trop ou en moins ne décale plus rien.
+
+Règles du mode texte :
+
+- Une page où rien n'est reconnu rejoint le fichier précédent (la page 2 d'une attestation ne répète pas toujours le nom). Les pages avant la première page reconnue sont mises de côté et signalées.
+- Si plusieurs lignes sont reconnues sur une page, la correspondance la plus longue gagne (« Awa Diop » plutôt que « Diop »). À égalité, la découpe est bloquée : il faut ajouter une colonne pour distinguer.
+- Une ligne trouvée à deux endroits séparés du PDF bloque aussi la découpe.
+- Une ligne introuvable ne bloque pas : elle est signalée dans l'aperçu et aucun fichier n'est créé pour elle.
+- Un PDF sans texte (scan) est refusé dans ce mode. La reconnaissance de texte sur les scans n'est pas prévue pour l'instant.
+
+Règles communes :
+
 - Une variable qui ne correspond à aucune colonne bloque aussi la découpe (c'est presque toujours une faute de frappe).
 - Les caractères `{ } | :` dans les en-têtes Excel sont remplacés par des espaces, pour que chaque colonne reste utilisable dans un modèle.
 - Les PDF protégés par mot de passe sont refusés avec un message clair.
-
-Pour les cas où la répartition n'est pas régulière, voir « Associer automatiquement les pages au bon nom » plus bas.
 
 ### Renommage en masse de plusieurs fichiers ✅
 
@@ -72,7 +82,8 @@ Règles :
 
 ### Autour du PDF
 
-- 📋 **Associer automatiquement les pages au bon nom** : lire le texte de chaque page et retrouver la ligne Excel correspondante (par exemple le nom imprimé sur une attestation). Ça évite les décalages si une page manque ou est en trop.
+- ✅ **Associer automatiquement les pages au bon nom** : fait, c'est le mode « D'après le texte des pages » de la découpe.
+- 💡 **Reconnaître le texte des PDF scannés** (OCR), pour utiliser le mode texte sur des scans.
 - 📋 **Découper selon les signets ou toutes les N pages.**
 - 📋 **Fusionner des PDF**, et réorganiser, faire pivoter ou supprimer des pages.
 - 📋 **Numéroter ou tamponner les pages** : numéro, date, filigrane « Copie ».

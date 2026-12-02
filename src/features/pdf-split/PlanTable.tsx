@@ -16,10 +16,10 @@ export function PlanTable({ items }: { items: PlanItem[] }) {
         </TableHeader>
         <TableBody>
           {items.map((item) => (
-            <TableRow key={item.n}>
+            <TableRow key={item.n} className={item.notFound ? 'text-muted-foreground' : undefined}>
               <TableCell className="text-muted-foreground">{item.n}</TableCell>
               <TableCell className="text-muted-foreground">
-                {item.range ? (item.range.start === item.range.end ? item.range.start : `${item.range.start}–${item.range.end}`) : '?'}
+                {item.range ? (item.range.start === item.range.end ? item.range.start : `${item.range.start}–${item.range.end}`) : item.notFound ? 'aucune' : '?'}
               </TableCell>
               <TableCell className="font-mono text-xs">{item.fileName}</TableCell>
               <TableCell className="space-x-1 whitespace-normal">
@@ -28,6 +28,7 @@ export function PlanTable({ items }: { items: PlanItem[] }) {
                     Vide : {item.empty.join(', ')}
                   </Badge>
                 )}
+                {item.notFound && <Badge variant="destructive">Introuvable dans le PDF</Badge>}
                 {item.deduped && <Badge variant="secondary">Doublon renommé</Badge>}
               </TableCell>
             </TableRow>
