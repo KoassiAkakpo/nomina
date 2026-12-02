@@ -1,4 +1,6 @@
-# Liste des fonctionnalités
+# Nomina : liste des fonctionnalités
+
+> Découpe, renomme et range tes fichiers, sans qu’ils quittent ton ordinateur.
 
 L'application est une PWA qui tourne entièrement dans le navigateur : aucun fichier n'est envoyé sur un serveur, et elle fonctionne hors ligne une fois installée.
 

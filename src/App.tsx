@@ -17,8 +17,8 @@ export default function App() {
   return (
     <div className="mx-auto min-h-screen max-w-5xl px-4 py-8 text-foreground">
       <header className="mb-6">
-        <h1 className="text-2xl font-semibold">Batch Renamer</h1>
-        <p className="text-sm text-muted-foreground">Tout se passe dans ton navigateur : aucun fichier n’est envoyé sur un serveur.</p>
+        <h1 className="text-2xl font-semibold">Nomina</h1>
+        <p className="text-sm text-muted-foreground">Découpe, renomme et range tes fichiers, sans qu’ils quittent ton ordinateur.</p>
       </header>
 
       <div role="tablist" className="mb-6 flex gap-2 border-b">

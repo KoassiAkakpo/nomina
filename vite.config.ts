@@ -13,9 +13,9 @@ export default defineConfig({
       registerType: 'autoUpdate',
       includeAssets: ['favicon.svg', 'favicon.ico', 'apple-touch-icon-180x180.png'],
       manifest: {
-        name: 'Batch Renamer',
-        short_name: 'Renamer',
-        description: 'Découpe de PDF et renommage de fichiers en masse, directement dans le navigateur.',
+        name: 'Nomina',
+        short_name: 'Nomina',
+        description: 'Découpe, renomme et range tes fichiers, sans qu’ils quittent ton ordinateur.',
         lang: 'fr',
         theme_color: '#0f172a',
         background_color: '#ffffff',

@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this is
 
-A PWA for splitting PDFs into individually named files (names built from Excel rows) and for batch-renaming files with name templates. Feature list and status live in [FEATURE.md](FEATURE.md) (French). Keep its status markers up to date when you ship something.
+**Nomina** (tagline: « Découpe, renomme et range tes fichiers, sans qu’ils quittent ton ordinateur. ») is a PWA for splitting PDFs into individually named files (names built from Excel rows) and for batch-renaming files with name templates. Feature list and status live in [FEATURE.md](FEATURE.md) (French). Keep its status markers up to date when you ship something.
 
 **Everything runs client-side.** There is no backend, and files must never be uploaded anywhere: users process sensitive documents (certificates, payslips, participant lists). Don't add a server or a third-party API call without being asked.
 
