@@ -1,0 +1,48 @@
+import { useState } from 'react'
+import { BatchRenamePage } from '@/features/batch-rename/BatchRenamePage'
+import { PdfSplitPage } from '@/features/pdf-split/PdfSplitPage'
+import { cn } from '@/lib/utils'
+
+const TOOLS = [
+  { id: 'pdf-split', label: 'Découper un PDF', Page: PdfSplitPage },
+  { id: 'batch-rename', label: 'Renommer des fichiers', Page: BatchRenamePage },
+] as const
+
+type ToolId = (typeof TOOLS)[number]['id']
+
+export default function App() {
+  const [active, setActive] = useState<ToolId>('pdf-split')
+  const tool = TOOLS.find((t) => t.id === active)!
+
+  return (
+    <div className="mx-auto min-h-screen max-w-5xl px-4 py-8 text-foreground">
+      <header className="mb-6">
+        <h1 className="text-2xl font-semibold">Batch Renamer</h1>
+        <p className="text-sm text-muted-foreground">Tout se passe dans ton navigateur : aucun fichier n’est envoyé sur un serveur.</p>
+      </header>
+
+      <div role="tablist" className="mb-6 flex gap-2 border-b">
+        {TOOLS.map((t) => (
+          <button
+            key={t.id}
+            role="tab"
+            id={`tab-${t.id}`}
+            aria-selected={t.id === active}
+            aria-controls={`panel-${t.id}`}
+            onClick={() => setActive(t.id)}
+            className={cn(
+              '-mb-px border-b-2 px-3 py-2 text-sm font-medium',
+              t.id === active ? 'border-primary text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground',
+            )}
+          >
+            {t.label}
+          </button>
+        ))}
+      </div>
+
+      <main role="tabpanel" id={`panel-${tool.id}`} aria-labelledby={`tab-${tool.id}`}>
+        <tool.Page />
+      </main>
+    </div>
+  )
+}

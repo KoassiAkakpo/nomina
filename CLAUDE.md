@@ -1,0 +1,86 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## What this is
+
+A PWA for splitting PDFs into individually named files (names built from Excel rows) and for batch-renaming files with name templates. Feature list and status live in [FEATURE.md](FEATURE.md) (French). Keep its status markers up to date when you ship something.
+
+**Everything runs client-side.** There is no backend, and files must never be uploaded anywhere: users process sensitive documents (certificates, payslips, participant lists). Don't add a server or a third-party API call without being asked.
+
+## Commands
+
+```bash
+npm run dev          # dev server (the service worker is off in dev)
+npm run build        # tsc -b, then vite build (also generates sw.js + manifest)
+npm run preview      # serve the production build on :4173 (use this to test the PWA)
+npm run lint         # oxlint
+npm run typecheck    # tsc -b only
+npm test             # vitest, single run
+npx vitest run src/lib/template              # one folder / file
+npx vitest run -t "dédoublonne"              # tests whose name matches
+npm run test:e2e     # playwright: builds, starts preview, runs e2e/ (Chromium)
+```
+
+First e2e run on a new machine: `npx playwright install chromium`.
+
+## Stack
+
+Vite 8, React 19, TypeScript 7, Tailwind CSS 4 (via `@tailwindcss/vite`, no tailwind config file), vite-plugin-pwa (Workbox `generateSW`, `autoUpdate`), pdf-lib, SheetJS, fflate, Comlink. Vitest for unit tests, Playwright for e2e, oxlint for linting.
+
+- **SheetJS is vendored** as [vendor/xlsx-0.20.3.tgz](vendor/xlsx-0.20.3.tgz). The `xlsx` package on npm is stale and npm 12 refuses remote tarball URLs, so to upgrade: download the new tgz from cdn.sheetjs.com into `vendor/` and `npm install ./vendor/xlsx-<version>.tgz`.
+- **shadcn/ui** (Radix base) lives in [src/components/ui/](src/components/ui/). Add components with `npx shadcn@latest add <component>`. After adding, check that the new files import `cn` from `@/lib/utils`: the CLI once rewrote them to import from the unrelated npm package `cn`, and that package must not come back. The `@/` alias must stay declared in the root [tsconfig.json](tsconfig.json) too, or the CLI writes files into a literal `@/` folder. Use the theme tokens (`text-muted-foreground`, `bg-primary`, `border-destructive`…) rather than raw Tailwind colors.
+- Planned but not installed yet, add them when the feature needs them: `pdfjs-dist` (page previews, text extraction), `exifr` (photo metadata), `zustand` (state), `idb-keyval` (saved templates).
+- PWA icons in `public/` were generated from `public/favicon.svg` with `npx @vite-pwa/assets-generator --preset minimal-2023`. Regenerate them if the logo changes.
+
+## Architecture
+
+```text
+src/lib/          pure logic, no React or DOM, unit-tested with Vitest in Node
+src/workers/      Web Workers (Comlink) that wrap heavy lib/ functions
+src/platform/     browser-only helpers (downloads, later the File System Access API)
+src/components/   shared UI (FileDropZone, TemplateField) + shadcn in ui/
+src/features/     one folder per tool: the page, plus a pure plan.ts with its tests
+src/App.tsx       shell with a tab per tool
+```
+
+Keep `src/lib/` free of DOM and React so it stays testable in Node. Features call lib/ directly for light work and go through a worker for heavy work.
+
+Each feature keeps its logic in a pure `plan.ts` (inputs → what will be produced, with errors and warnings and a `ready` flag) and its page only holds state and renders the plan. Test the plan with Vitest, and the full flow with Playwright in `e2e/` (fixtures are generated in the test with pdf-lib and SheetJS, no binary files committed).
+
+**Bundle size matters (it's a PWA, everything is precached).** pdf-lib (~430 kB) must only be reached from the worker, and SheetJS (~360 kB) is loaded with a dynamic `import()` when the user adds a spreadsheet. That's why pure helpers live in their own files ([src/lib/pdf/ranges.ts](src/lib/pdf/ranges.ts), [src/lib/pdf/errors.ts](src/lib/pdf/errors.ts)): importing anything from `split.ts` in UI code pulls pdf-lib into the main bundle. Check `npm run build` output after adding imports.
+
+### Name template engine ([src/lib/template/](src/lib/template/))
+
+The shared core of every feature. The flow is always:
+
+1. `parseTemplate(src)` → tokens. Throws `TemplateSyntaxError` with a `position` (show it to the user).
+2. `renderTemplate(tokens, vars)` → `{ output, missing, empty }`. It never throws on missing data, it reports it, so the UI can warn per file.
+3. `sanitizeBaseName(output)` + original extension.
+4. `dedupeFileNames(allNames)` on the whole batch (case-insensitive, like macOS/Windows file systems).
+
+The engine works on the **base name only**. Callers split the extension with `splitExtension()` and append it back. Template syntax (`{Var:format|filter}`, filters `maj`/`min`/`titre`/`sansaccents`, date tokens `AAAA`/`MM`/`JJ`…) is user-facing and in French. Variable lookup falls back to a case/accent/whitespace-insensitive match because Excel headers are messy.
+
+The engine is generic: it knows nothing about counters, files or Excel. Each feature builds its own `vars` object (e.g. batch rename passes `nom`, `ext`, `n`, `date`; PDF split passes the Excel row plus `n`).
+
+### PDF split
+
+Page ranges are **1-based and inclusive**. `rangesForRows()` spreads pages evenly across Excel rows and throws when it doesn't divide. `splitPdf()` loads the source once, emits one PDF per range and reports progress. In the browser, go through `pdfWorker()` ([src/workers/pdf.ts](src/workers/pdf.ts)): `splitToZip()` splits and zips inside the worker and transfers back a single buffer. Pass progress callbacks wrapped in Comlink's `proxy()`.
+
+Errors crossing the worker boundary lose their class, so `describePdfError()` matches on the message (encrypted PDF, not a PDF).
+
+The page is [src/features/pdf-split/](src/features/pdf-split/). `buildSplitPlan()` adds the builtin variables `n`, `pages` and `date` to each Excel row, unless a column already has that name (the column wins). It works without a page count, so names can be previewed before the PDF is loaded.
+
+### Excel ([src/lib/excel/read.ts](src/lib/excel/read.ts))
+
+`readWorkbook()` returns every sheet as `{ name, columns, rows }`. The first non-empty row is the header, headers are trimmed, blank ones become `Colonne N`, duplicates get a "(2)" suffix, and `{ } | :` are replaced with spaces so every header stays usable in a template. Dates come back as `Date` objects (`cellDates: true`), which the template engine formats.
+
+### Output
+
+Results are downloaded as a ZIP built by `zipFiles()` ([src/lib/zip.ts](src/lib/zip.ts)), stored without compression on purpose (PDFs and images are already compressed). Renaming files in place is only possible with the File System Access API (Chrome/Edge desktop). Every other browser falls back to the ZIP, so always keep that path working.
+
+## Conventions
+
+- UI text, error messages shown to users, test names and the template syntax are in **French**. Code identifiers stay in English.
+- Use "Gorée Institute" (never "Institut Gorée") in any copy.
+- Don't use em dashes (—) in user-facing text.
