@@ -59,7 +59,7 @@ The shared core of every feature. The flow is always:
 3. `sanitizeBaseName(output)` + original extension.
 4. `dedupeFileNames(allNames)` on the whole batch (case-insensitive, like macOS/Windows file systems).
 
-The engine works on the **base name only**. Callers split the extension with `splitExtension()` and append it back. Template syntax (`{Var:format|filter}`, filters `maj`/`min`/`titre`/`sansaccents`, date tokens `AAAA`/`MM`/`JJ`…) is user-facing and in French. Variable lookup falls back to a case/accent/whitespace-insensitive match because Excel headers are messy.
+The engine works on the **base name only**. Callers split the extension with `splitExtension()` and append it back. Template syntax (`{Var:format|filter|filter:arg}`, filters `maj`/`min`/`titre`/`sansaccents`/`sansespace[:_|-]`, date tokens `AAAA`/`MM`/`JJ`…) is user-facing and in French. Filter parameters are validated against `FILTER_ARGS` in [parse.ts](src/lib/template/parse.ts): add allowed values there when a filter gets one. Variable lookup falls back to a case/accent/whitespace-insensitive match because Excel headers are messy.
 
 The engine is generic: it knows nothing about counters, files or Excel. Each feature builds its own `vars` object (e.g. batch rename passes `nom`, `ext`, `n`, `date`; PDF split passes the Excel row plus `n`).
 

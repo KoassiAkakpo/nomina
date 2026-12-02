@@ -69,7 +69,8 @@ export function TemplateField({ value, onChange, variables, extraVariables = [],
         {extraVariables.map((v) => chip(v, true))}
       </div>
       <p className="text-xs text-muted-foreground">
-        Filtres : <code>{'{Nom|maj}'}</code> majuscules, <code>|min</code>, <code>|titre</code>, <code>|sansaccents</code>. L’extension
+        Filtres : <code>{'{Nom|maj}'}</code> majuscules, <code>|min</code>, <code>|titre</code>, <code>|sansaccents</code>, <code>|sansespace</code> (espaces en _) ou{' '}
+        <code>|sansespace:-</code> (espaces en -). L’extension
         est ajoutée automatiquement.
       </p>
     </div>

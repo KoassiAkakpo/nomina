@@ -4,15 +4,26 @@
  *   {Variable}                    valeur de la variable
  *   {Variable:format}             format (date : AAAA-MM-JJ, nombre : 001 = 3 chiffres)
  *   {Variable|filtre|filtre}      filtres appliqués dans l'ordre
+ *   {Variable|filtre:paramètre}   filtre avec paramètre, ex. {Nom|sansespace:-}
  *   {{ et }}                      accolades littérales
  */
 
-export const FILTERS = ['maj', 'min', 'titre', 'sansaccents'] as const
+export const FILTERS = ['maj', 'min', 'titre', 'sansaccents', 'sansespace'] as const
 export type FilterName = (typeof FILTERS)[number]
+
+/** Paramètres acceptés par les filtres qui en ont un. Le premier est la valeur par défaut. */
+export const FILTER_ARGS: Partial<Record<FilterName, readonly string[]>> = {
+  sansespace: ['_', '-'],
+}
+
+export interface Filter {
+  name: FilterName
+  arg?: string
+}
 
 export type Token =
   | { type: 'text'; value: string }
-  | { type: 'var'; key: string; format?: string; filters: FilterName[] }
+  | { type: 'var'; key: string; format?: string; filters: Filter[] }
 
 export class TemplateSyntaxError extends Error {
   readonly position: number
@@ -74,13 +85,24 @@ function parseVariable(inner: string, position: number): Token {
 
   if (!key) throw new TemplateSyntaxError('Variable vide « {} ».', position)
 
-  const filters = filterParts.map((raw) => {
-    const name = raw.trim().toLowerCase()
-    if (!(FILTERS as readonly string[]).includes(name)) {
-      throw new TemplateSyntaxError(`Filtre inconnu « ${raw.trim()} ». Filtres possibles : ${FILTERS.join(', ')}.`, position)
-    }
-    return name as FilterName
-  })
+  const filters = filterParts.map((raw) => parseFilter(raw, position))
 
   return { type: 'var', key, format, filters }
+}
+
+function parseFilter(raw: string, position: number): Filter {
+  const colon = raw.indexOf(':')
+  const name = (colon === -1 ? raw : raw.slice(0, colon)).trim().toLowerCase()
+  const arg = colon === -1 ? undefined : raw.slice(colon + 1).trim()
+
+  if (!(FILTERS as readonly string[]).includes(name)) {
+    throw new TemplateSyntaxError(`Filtre inconnu « ${raw.trim()} ». Filtres possibles : ${FILTERS.join(', ')}.`, position)
+  }
+  const allowed = FILTER_ARGS[name as FilterName]
+  if (arg === undefined) return { name: name as FilterName }
+  if (!allowed) throw new TemplateSyntaxError(`Le filtre « ${name} » ne prend pas de paramètre.`, position)
+  if (!allowed.includes(arg)) {
+    throw new TemplateSyntaxError(`Paramètre « ${arg} » invalide pour « ${name} ». Valeurs possibles : ${allowed.join(' ou ')}.`, position)
+  }
+  return { name: name as FilterName, arg }
 }

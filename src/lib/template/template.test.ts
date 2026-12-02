@@ -5,7 +5,7 @@ describe('parseTemplate', () => {
   it('découpe texte, variables, formats et filtres', () => {
     expect(parseTemplate('Attestation {Nom|maj} {n:001}')).toEqual([
       { type: 'text', value: 'Attestation ' },
-      { type: 'var', key: 'Nom', format: undefined, filters: ['maj'] },
+      { type: 'var', key: 'Nom', format: undefined, filters: [{ name: 'maj' }] },
       { type: 'text', value: ' ' },
       { type: 'var', key: 'n', format: '001', filters: [] },
     ])
@@ -14,6 +14,12 @@ describe('parseTemplate', () => {
   it('accepte les noms de colonnes avec espaces et accents', () => {
     expect(parseTemplate('{ Date de naissance : JJ-MM }')).toEqual([
       { type: 'var', key: 'Date de naissance', format: 'JJ-MM', filters: [] },
+    ])
+  })
+
+  it('lit les paramètres de filtre', () => {
+    expect(parseTemplate('{Nom|sansespace:-|maj}')).toEqual([
+      { type: 'var', key: 'Nom', format: undefined, filters: [{ name: 'sansespace', arg: '-' }, { name: 'maj' }] },
     ])
   })
 
@@ -27,6 +33,8 @@ describe('parseTemplate', () => {
     ['a {}', 2],
     ['{Nom|gras}', 0],
     ['{a{b}', 0],
+    ['x {Nom|sansespace:.}', 2],
+    ['{Nom|maj:-}', 0],
   ])('rejette « %s » avec la position %i', (src, pos) => {
     try {
       parseTemplate(src)
@@ -42,6 +50,13 @@ describe('renderTemplate', () => {
   it('remplace les variables et applique les filtres', () => {
     const r = renderTemplate('{Prénom|titre} {Nom|maj|sansaccents}', { Prénom: 'jean-éric', Nom: 'Diéné' })
     expect(r).toEqual({ output: 'Jean-Éric DIENE', missing: [], empty: [] })
+  })
+
+  it('remplace les espaces par _ ou -', () => {
+    const vars = { Nom: ' Awa  Fall Ba ' }
+    expect(renderTemplate('{Nom|sansespace}', vars).output).toBe('Awa_Fall_Ba')
+    expect(renderTemplate('{Nom|sansespace:-}', vars).output).toBe('Awa-Fall-Ba')
+    expect(renderTemplate('{Nom|sansespace:_|min}', vars).output).toBe('awa_fall_ba')
   })
 
   it('formate les compteurs et les dates', () => {

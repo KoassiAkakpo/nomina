@@ -12,7 +12,7 @@ Utilisé par toutes les fonctionnalités qui produisent des noms de fichiers.
 
 - Variables : `{Nom}`, avec des noms de colonnes Excel qui peuvent contenir des espaces et des accents. La recherche tolère la casse, les accents et les espaces autour (`{prenom}` trouve la colonne « Prénom »).
 - Formats : `{n:001}` pour un compteur sur 3 chiffres, `{date:JJ-MM-AAAA}` pour une date (jetons `AAAA`, `AA`, `MM`, `JJ`, `HH`, `mm`, `ss`).
-- Filtres : `{Nom|maj}`, `|min`, `|titre`, `|sansaccents`, qu'on peut enchaîner.
+- Filtres : `{Nom|maj}`, `|min`, `|titre`, `|sansaccents`, `|sansespace` (espaces remplacés par `_`) ou `|sansespace:-` (par `-`), qu'on peut enchaîner. Les espaces en début et fin sont supprimés, et plusieurs espaces de suite ne donnent qu'un seul séparateur.
 - `{{` et `}}` pour écrire des accolades.
 - Nettoyage des noms (caractères interdits, noms réservés de Windows, longueur maximale, séparateurs orphelins quand une case est vide) et ajout de « (2) », « (3) »… en cas de doublon.
 - Aperçu avant de valider.

@@ -1,4 +1,4 @@
-import { parseTemplate, type FilterName, type Token } from './parse'
+import { FILTER_ARGS, parseTemplate, type Filter, type Token } from './parse'
 
 export type TemplateValue = string | number | boolean | Date | null | undefined
 export type TemplateVars = Record<string, TemplateValue>
@@ -87,13 +87,14 @@ export function formatDate(d: Date, format: string): string {
   })
 }
 
-function applyFilters(s: string, filters: FilterName[]): string {
+function applyFilters(s: string, filters: Filter[]): string {
   return filters.reduce((acc, f) => {
-    switch (f) {
+    switch (f.name) {
       case 'maj': return acc.toLocaleUpperCase('fr')
       case 'min': return acc.toLocaleLowerCase('fr')
       case 'titre': return acc.toLocaleLowerCase('fr').replace(/(^|[\s'’-])(\p{L})/gu, (_, sep: string, l: string) => sep + l.toLocaleUpperCase('fr'))
       case 'sansaccents': return stripAccents(acc)
+      case 'sansespace': return acc.trim().replace(/\s+/g, f.arg ?? FILTER_ARGS.sansespace![0])
     }
   }, s)
 }

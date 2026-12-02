@@ -34,7 +34,7 @@ export function BatchRenamePage() {
         />
       </label>
       <p className="text-xs text-slate-500">
-        Variables : {'{nom}'} {'{ext}'} {'{n:001}'} {'{date:AAAA-MM-JJ}'}. Filtres : |maj |min |titre |sansaccents.
+        Variables : {'{nom}'} {'{ext}'} {'{n:001}'} {'{date:AAAA-MM-JJ}'}. Filtres : |maj |min |titre |sansaccents |sansespace |sansespace:-.
       </p>
 
       {'error' in preview ? (
