@@ -1,0 +1,82 @@
+import type { PageSpec } from '@/lib/pdf/assemble'
+import { sanitizeBaseName, splitExtension } from '@/lib/template'
+
+export interface SourceFile {
+  id: string
+  name: string
+  pageCount: number
+}
+
+/** Une page de la liste : la page `index` (à partir de 0) du fichier `fileId`. */
+export interface PageItem {
+  id: string
+  fileId: string
+  index: number
+  /** Rotation ajoutée par l'utilisateur : 0, 90, 180 ou 270. */
+  rotation: number
+  /** Barrée : elle reste visible pour qu'on puisse la remettre, mais n'ira pas dans le PDF. */
+  deleted: boolean
+}
+
+export function pagesOf(file: SourceFile): PageItem[] {
+  return Array.from({ length: file.pageCount }, (_, index) => ({
+    id: `${file.id}:${index}`,
+    fileId: file.id,
+    index,
+    rotation: 0,
+    deleted: false,
+  }))
+}
+
+/** Déplace la page en position `from` à la position `to` (positions à partir de 0). */
+export function movePage(pages: PageItem[], from: number, to: number): PageItem[] {
+  if (from === to || from < 0 || from >= pages.length) return pages
+  const next = [...pages]
+  const [page] = next.splice(from, 1)
+  next.splice(Math.max(0, Math.min(to, next.length)), 0, page)
+  return next
+}
+
+/** Tourne une page (ou toutes si `id` est absent) d'un quart de tour : +90 à droite, -90 à gauche. */
+export function rotatePages(pages: PageItem[], delta: 90 | -90, id?: string): PageItem[] {
+  return pages.map((p) => (id === undefined || p.id === id ? { ...p, rotation: (p.rotation + delta + 360) % 360 } : p))
+}
+
+export function toggleDeleted(pages: PageItem[], id: string): PageItem[] {
+  return pages.map((p) => (p.id === id ? { ...p, deleted: !p.deleted } : p))
+}
+
+/** Remet les pages dans l'ordre des fichiers, sans rotation ni suppression. */
+export function resetPages(files: SourceFile[]): PageItem[] {
+  return files.flatMap(pagesOf)
+}
+
+export interface MergePlan {
+  /** Pages à assembler, `source` étant la position du fichier dans `files`. */
+  specs: PageSpec[]
+  fileName: string
+  deletedCount: number
+  error?: string
+  ready: boolean
+}
+
+export function buildMergePlan(files: SourceFile[], pages: PageItem[], name: string): MergePlan {
+  const position = new Map(files.map((f, i) => [f.id, i]))
+  const kept = pages.filter((p) => !p.deleted && position.has(p.fileId))
+  const specs = kept.map((p) => ({ source: position.get(p.fileId)!, index: p.index, rotation: p.rotation }))
+  const error =
+    files.length === 0 ? undefined : kept.length === 0 ? 'Toutes les pages sont supprimées : il n’y a rien à enregistrer.' : undefined
+  return {
+    specs,
+    fileName: `${sanitizeBaseName(name)}.pdf`,
+    deletedCount: pages.length - kept.length,
+    error,
+    ready: specs.length > 0,
+  }
+}
+
+/** Nom proposé : « Rapport - fusionné » avec plusieurs fichiers, « Rapport - modifié » avec un seul. */
+export function defaultOutputName(files: SourceFile[]): string {
+  if (files.length === 0) return ''
+  return `${splitExtension(files[0].name).base} - ${files.length > 1 ? 'fusionné' : 'modifié'}`
+}

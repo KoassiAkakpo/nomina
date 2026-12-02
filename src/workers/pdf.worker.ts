@@ -1,5 +1,6 @@
 import { expose, transfer } from 'comlink'
 import { getPageCount, splitPdf, type PageRange, type ProgressCallback } from '@/lib/pdf/split'
+import { assemblePdf, type PageSpec } from '@/lib/pdf/assemble'
 import { zipFiles } from '@/lib/zip'
 
 const api = {
@@ -16,6 +17,12 @@ const api = {
     const outputs = await splitPdf(pdf, ranges, onProgress)
     const zip = zipFiles(outputs.map((data, i) => ({ name: names[i], data })))
     return transfer(zip, [zip.buffer as ArrayBuffer])
+  },
+
+  /** Fusionne des pages de plusieurs PDF en un seul. */
+  async assemble(sources: Uint8Array[], pages: PageSpec[], onProgress?: ProgressCallback) {
+    const pdf = await assemblePdf(sources, pages, onProgress)
+    return transfer(pdf, [pdf.buffer as ArrayBuffer])
   },
 }
 

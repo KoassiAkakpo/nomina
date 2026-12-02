@@ -63,6 +63,18 @@ Dans le même outil, on choisit d'abord comment découper : « Un fichier par li
 - Les pages avant le premier signet sont mises de côté et signalées. Deux signets sur la même page ne donnent qu'un fichier, celui du premier, et l'autre est signalé.
 - Un PDF sans signets est refusé dans ce mode, avec un message qui propose la découpe toutes les N pages.
 
+### Fusionner et organiser des PDF ✅
+
+Un onglet à part. On ajoute un ou plusieurs PDF (glisser-déposer ou clic, plusieurs d'un coup) : leurs pages sont mises bout à bout, dans l'ordre d'ajout. Avec un seul fichier, l'outil sert à réorganiser, faire pivoter ou supprimer des pages.
+
+- Chaque page s'affiche en miniature, avec sa position et son origine (fichier, numéro de page).
+- On déplace une page en la glissant, ou avec les flèches (utilisables au clavier).
+- On fait pivoter une page d'un quart de tour à gauche ou à droite, ou toutes les pages d'un coup.
+- Une page supprimée reste affichée, barrée, pour pouvoir la remettre. « Tout remettre comme au départ » annule tout.
+- On peut retirer un fichier de la liste : ses pages disparaissent.
+- Un fichier illisible ou protégé est signalé dans la liste sans bloquer les autres.
+- Nom proposé : « <premier fichier> - fusionné » (ou « - modifié » avec un seul fichier), modifiable. On télécharge un seul PDF.
+
 ### Renommage en masse de plusieurs fichiers ✅
 
 Renommer plusieurs fichiers d'un coup en les important ou en ajoutant un dossier contenant ces fichiers. Le modèle de nom doit proposer plusieurs patterns à suivre.
@@ -97,7 +109,8 @@ Règles :
 - ✅ **Associer automatiquement les pages au bon nom** : fait, c'est le mode « D'après le texte des pages » de la découpe.
 - 💡 **Reconnaître le texte des PDF scannés** (OCR), pour utiliser le mode texte sur des scans.
 - ✅ **Découper selon les signets ou toutes les N pages** : fait, voir plus haut.
-- 📋 **Fusionner des PDF**, et réorganiser, faire pivoter ou supprimer des pages.
+- ✅ **Fusionner des PDF**, et réorganiser, faire pivoter ou supprimer des pages : fait, voir plus haut.
+- 💡 **Sélection de plusieurs pages** dans l'outil de fusion (Maj+clic), pour les déplacer ou les supprimer ensemble.
 - 📋 **Numéroter ou tamponner les pages** : numéro, date, filigrane « Copie ».
 
 ### Autour du renommage

@@ -68,3 +68,31 @@ export function extractBookmarks(data: Uint8Array): Promise<Bookmark[]> {
     return bookmarks
   })
 }
+
+/**
+ * Rend une miniature de chaque page (côté le plus long : `size` pixels CSS) et la passe à `onThumb`
+ * sous forme d'URL blob, au fur et à mesure. L'appelant libère les URL avec `URL.revokeObjectURL`.
+ * S'arrête entre deux pages si `signal` est annulé.
+ */
+export function renderThumbnails(
+  data: Uint8Array,
+  onThumb: (index: number, url: string) => void,
+  { size = 140, signal }: { size?: number; signal?: AbortSignal } = {},
+): Promise<void> {
+  return withDocument(data, async (doc) => {
+    const density = Math.min(2, globalThis.devicePixelRatio || 1)
+    for (let p = 1; p <= doc.numPages; p++) {
+      if (signal?.aborted) return
+      const page = await doc.getPage(p)
+      const base = page.getViewport({ scale: 1 })
+      const viewport = page.getViewport({ scale: (size / Math.max(base.width, base.height)) * density })
+      const canvas = document.createElement('canvas')
+      canvas.width = Math.ceil(viewport.width)
+      canvas.height = Math.ceil(viewport.height)
+      await page.render({ canvas, viewport }).promise
+      page.cleanup()
+      const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'))
+      if (blob && !signal?.aborted) onThumb(p - 1, URL.createObjectURL(blob))
+    }
+  })
+}

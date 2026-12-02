@@ -1,10 +1,12 @@
 import { useState } from 'react'
 import { BatchRenamePage } from '@/features/batch-rename/BatchRenamePage'
+import { PdfMergePage } from '@/features/pdf-merge/PdfMergePage'
 import { PdfSplitPage } from '@/features/pdf-split/PdfSplitPage'
 import { cn } from '@/lib/utils'
 
 const TOOLS = [
   { id: 'pdf-split', label: 'Découper un PDF', Page: PdfSplitPage },
+  { id: 'pdf-merge', label: 'Fusionner et organiser', Page: PdfMergePage },
   { id: 'batch-rename', label: 'Renommer des fichiers', Page: BatchRenamePage },
 ] as const
 

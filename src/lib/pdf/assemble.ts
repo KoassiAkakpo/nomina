@@ -1,0 +1,50 @@
+import { degrees, PDFDocument, type PDFPage } from 'pdf-lib'
+import type { ProgressCallback } from './split'
+
+/** Une page du PDF final : la page `index` (à partir de 0) du fichier `source`, tournée en plus de `rotation` degrés. */
+export interface PageSpec {
+  source: number
+  index: number
+  /** Rotation ajoutée à celle de la page, dans le sens des aiguilles d'une montre : 0, 90, 180 ou 270. */
+  rotation: number
+}
+
+/**
+ * Assemble un PDF à partir de pages prises dans plusieurs PDF, dans l'ordre de `pages`.
+ * Chaque source n'est chargée qu'une fois, et seules les pages utilisées sont copiées.
+ */
+export async function assemblePdf(sources: Uint8Array[], pages: PageSpec[], onProgress?: ProgressCallback): Promise<Uint8Array> {
+  if (pages.length === 0) throw new Error('Aucune page à assembler.')
+  const out = await PDFDocument.create()
+  const loaded = new Map<number, PDFDocument>()
+
+  // Les pages de chaque source sont copiées en une fois (les ressources partagées ne sont copiées qu'une fois).
+  const copies = new Map<number, Map<number, PDFPage>>()
+  for (const s of new Set(pages.map((p) => p.source))) {
+    const data = sources[s]
+    if (!data) throw new Error(`Fichier source introuvable : ${s}.`)
+    const doc = await PDFDocument.load(data, { updateMetadata: false })
+    loaded.set(s, doc)
+    const indices = [...new Set(pages.filter((p) => p.source === s).map((p) => p.index))]
+    for (const i of indices) {
+      if (!Number.isInteger(i) || i < 0 || i >= doc.getPageCount()) {
+        throw new Error(`Page ${i + 1} introuvable dans le fichier ${s + 1} (il a ${doc.getPageCount()} pages).`)
+      }
+    }
+    const copied = await out.copyPages(doc, indices)
+    copies.set(s, new Map(indices.map((i, k) => [i, copied[k]])))
+  }
+
+  const used = new Set<PDFPage>()
+  for (const [n, spec] of pages.entries()) {
+    let page = copies.get(spec.source)!.get(spec.index)!
+    // Une même page peut apparaître deux fois : il faut alors une seconde copie.
+    if (used.has(page)) [page] = await out.copyPages(loaded.get(spec.source)!, [spec.index])
+    used.add(page)
+    const rotation = (((page.getRotation().angle + spec.rotation) % 360) + 360) % 360
+    page.setRotation(degrees(rotation))
+    out.addPage(page)
+    onProgress?.(n + 1, pages.length)
+  }
+  return out.save()
+}

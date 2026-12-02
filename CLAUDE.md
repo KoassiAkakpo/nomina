@@ -83,6 +83,12 @@ The page is [src/features/pdf-split/](src/features/pdf-split/), with one templat
 
 `readWorkbook()` returns every sheet as `{ name, columns, rows }`. The first non-empty row is the header, headers are trimmed, blank ones become `Colonne N`, duplicates get a "(2)" suffix, and `{ } | :` are replaced with spaces so every header stays usable in a template. Dates come back as `Date` objects (`cellDates: true`), which the template engine formats.
 
+### Merge and organize ([src/features/pdf-merge/](src/features/pdf-merge/))
+
+The page holds the loaded files and a flat list of `PageItem` (`fileId`, source `index`, extra `rotation`, `deleted`). [plan.ts](src/features/pdf-merge/plan.ts) has the pure operations (`movePage`, `rotatePages`, `toggleDeleted`, `resetPages`) and `buildMergePlan()`, which turns the kept pages into `PageSpec`s for [src/lib/pdf/assemble.ts](src/lib/pdf/assemble.ts). `assemblePdf()` runs in the worker (`pdfWorker().assemble()`): it loads each source once, copies the used pages in one `copyPages` call per source, and adds the extra rotation to the page's own `/Rotate`. Deleted pages stay in the list (struck through) so they can be restored.
+
+Thumbnails come from `renderThumbnails()` in [pdfjs.ts](src/platform/pdfjs.ts) as blob URLs, one file at a time and abortable. The page revokes them when a file is removed and on unmount. The preview shows the user's rotation with a CSS transform; pdf.js already applies the page's own rotation. `FileDropZone` takes `multiple` + `onFiles` for multi-file input.
+
 ### Batch rename
 
 [src/features/batch-rename/plan.ts](src/features/batch-rename/plan.ts) builds the vars `nom` (after the search/replace option), `ext`, `n`, `date`, `datefichier`, sorts with a numeric-aware French collator, keeps the original extension and dedupes against `reserved` (names in the folder that aren't part of the batch).

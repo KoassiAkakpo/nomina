@@ -13,28 +13,36 @@ interface FileDropZoneProps {
   detail?: ReactNode
   error?: string
   busy?: boolean
-  onFile: (file: File) => void
+  onFile?: (file: File) => void
+  /** Accepte plusieurs fichiers d'un coup : ils arrivent tous dans `onFiles`. */
+  multiple?: boolean
+  onFiles?: (files: File[]) => void
 }
 
-export function FileDropZone({ label, extensions, icon: Icon, file, detail, error, busy, onFile }: FileDropZoneProps) {
+export function FileDropZone({ label, extensions, icon: Icon, file, detail, error, busy, onFile, multiple, onFiles }: FileDropZoneProps) {
   const id = useId()
   const [dragging, setDragging] = useState(false)
   const [typeError, setTypeError] = useState<string>()
 
-  const accept = (f: File | undefined) => {
-    if (!f) return
-    if (!extensions.some((ext) => f.name.toLowerCase().endsWith(ext))) {
-      setTypeError(`« ${f.name} » n’est pas un fichier ${extensions.join(', ')}.`)
-      return
-    }
-    setTypeError(undefined)
-    onFile(f)
+  const accept = (list: FileList | null | undefined) => {
+    const files = [...(list ?? [])].slice(0, multiple ? undefined : 1)
+    if (files.length === 0) return
+    const ok = files.filter((f) => extensions.some((ext) => f.name.toLowerCase().endsWith(ext)))
+    const refused = files.filter((f) => !ok.includes(f))
+    setTypeError(
+      refused.length === 0
+        ? undefined
+        : `${refused.map((f) => `« ${f.name} »`).join(', ')} ${refused.length > 1 ? 'ne sont pas des fichiers' : 'n’est pas un fichier'} ${extensions.join(', ')}.`,
+    )
+    if (ok.length === 0) return
+    if (multiple) onFiles?.(ok)
+    else onFile?.(ok[0])
   }
 
   const onDrop = (e: DragEvent) => {
     e.preventDefault()
     setDragging(false)
-    accept(e.dataTransfer.files[0])
+    accept(e.dataTransfer.files)
   }
 
   const shownError = typeError ?? error
@@ -65,7 +73,10 @@ export function FileDropZone({ label, extensions, icon: Icon, file, detail, erro
               <div className="text-muted-foreground">{busy ? 'Lecture…' : detail}</div>
             </>
           ) : (
-            <div className="text-muted-foreground">Glisse le fichier ici ou clique pour le choisir ({extensions.join(', ')})</div>
+            <div className="text-muted-foreground">
+              {multiple ? 'Glisse les fichiers ici ou clique pour les choisir' : 'Glisse le fichier ici ou clique pour le choisir'} (
+              {extensions.join(', ')})
+            </div>
           )}
         </div>
         <input
@@ -73,9 +84,10 @@ export function FileDropZone({ label, extensions, icon: Icon, file, detail, erro
           type="file"
           aria-label={label}
           accept={extensions.join(',')}
+          multiple={multiple}
           className="sr-only"
           onChange={(e) => {
-            accept(e.target.files?.[0])
+            accept(e.target.files)
             e.target.value = ''
           }}
         />
