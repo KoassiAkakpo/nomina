@@ -38,7 +38,7 @@ Vite 8, React 19, TypeScript 7, Tailwind CSS 4 (via `@tailwindcss/vite`, no tail
 ```text
 src/lib/          pure logic, no React or DOM, unit-tested with Vitest in Node
 src/workers/      Web Workers (Comlink) that wrap heavy lib/ functions
-src/platform/     browser-only helpers (downloads, later the File System Access API)
+src/platform/     browser-only helpers (downloads, File System Access API)
 src/components/   shared UI (FileDropZone, TemplateField) + shadcn in ui/
 src/features/     one folder per tool: the page, plus a pure plan.ts with its tests
 src/App.tsx       shell with a tab per tool
@@ -46,7 +46,7 @@ src/App.tsx       shell with a tab per tool
 
 Keep `src/lib/` free of DOM and React so it stays testable in Node. Features call lib/ directly for light work and go through a worker for heavy work.
 
-Each feature keeps its logic in a pure `plan.ts` (inputs → what will be produced, with errors and warnings and a `ready` flag) and its page only holds state and renders the plan. Test the plan with Vitest, and the full flow with Playwright in `e2e/` (fixtures are generated in the test with pdf-lib and SheetJS, no binary files committed).
+Each feature keeps its logic in a pure `plan.ts` (inputs → what will be produced, with errors and warnings and a `ready` flag) and its page only holds state and renders the plan. Test the plan with Vitest, and the full flow with Playwright in `e2e/` (fixtures are generated in the test with pdf-lib and SheetJS, no binary files committed). Playwright can't drive the native folder picker, so [e2e/batch-rename.spec.ts](e2e/batch-rename.spec.ts) replaces `window.showDirectoryPicker` with the browser's private storage (OPFS), which exposes the same directory API.
 
 **Bundle size matters (it's a PWA, everything is precached).** pdf-lib (~430 kB) must only be reached from the worker, and SheetJS (~360 kB) is loaded with a dynamic `import()` when the user adds a spreadsheet. That's why pure helpers live in their own files ([src/lib/pdf/ranges.ts](src/lib/pdf/ranges.ts), [src/lib/pdf/errors.ts](src/lib/pdf/errors.ts)): importing anything from `split.ts` in UI code pulls pdf-lib into the main bundle. Check `npm run build` output after adding imports.
 
@@ -75,9 +75,20 @@ The page is [src/features/pdf-split/](src/features/pdf-split/). `buildSplitPlan(
 
 `readWorkbook()` returns every sheet as `{ name, columns, rows }`. The first non-empty row is the header, headers are trimmed, blank ones become `Colonne N`, duplicates get a "(2)" suffix, and `{ } | :` are replaced with spaces so every header stays usable in a template. Dates come back as `Date` objects (`cellDates: true`), which the template engine formats.
 
+### Batch rename
+
+[src/features/batch-rename/plan.ts](src/features/batch-rename/plan.ts) builds the vars `nom` (after the search/replace option), `ext`, `n`, `date`, `datefichier`, sorts with a numeric-aware French collator, keeps the original extension and dedupes against `reserved` (names in the folder that aren't part of the batch).
+
+Two output modes:
+
+- **In place** (Chromium only, `supportsDirectoryAccess()`): [src/platform/fs-access.ts](src/platform/fs-access.ts) lists the folder (top level only, hidden/system files go to `reserved`) and provides a `RenameTarget`. It uses `FileSystemFileHandle.move()` and falls back to copy-then-delete. It refuses to overwrite an existing entry, because `move()` would do it silently.
+- **ZIP**: imported files are zipped with `zipLazy()`, which reads one file at a time so big photo batches don't sit twice in memory.
+
+[src/lib/rename/apply.ts](src/lib/rename/apply.ts) is the in-place engine, written against the tiny `RenameTarget` interface so it's unit-tested with an in-memory fake. It renames in two passes through hidden temp names (`.renommage-<id>-<i>`), which makes swaps, chains and case-only changes safe. On failure it rolls back and throws a `RenameError` (with `rolledBack` and the `stranded` files if the rollback failed too). Undo is just `applyRenames` with the ops reversed. Never rename in place without going through it.
+
 ### Output
 
-Results are downloaded as a ZIP built by `zipFiles()` ([src/lib/zip.ts](src/lib/zip.ts)), stored without compression on purpose (PDFs and images are already compressed). Renaming files in place is only possible with the File System Access API (Chrome/Edge desktop). Every other browser falls back to the ZIP, so always keep that path working.
+Results are downloaded as a ZIP ([src/lib/zip.ts](src/lib/zip.ts): `zipFiles()` for in-memory outputs, `zipLazy()` for user files), stored without compression on purpose (PDFs and images are already compressed). Renaming files in place is only possible with the File System Access API (Chrome/Edge desktop). Every other browser falls back to the ZIP, so always keep that path working.
 
 ## Conventions
 

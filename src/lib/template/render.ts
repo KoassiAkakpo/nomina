@@ -64,7 +64,8 @@ export function stripAccents(s: string): string {
 function formatValue(value: TemplateValue, format: string | undefined): string {
   if (value === null || value === undefined) return ''
   if (value instanceof Date) return formatDate(value, format ?? DEFAULT_DATE_FORMAT)
-  if (typeof value === 'number' && format && /^0+$/.test(format)) {
+  // {n:001} ou {n:000} : le nombre de chiffres du format fixe la largeur.
+  if (typeof value === 'number' && format && /^\d+$/.test(format)) {
     const sign = value < 0 ? '-' : ''
     return sign + String(Math.abs(Math.trunc(value))).padStart(format.length, '0')
   }

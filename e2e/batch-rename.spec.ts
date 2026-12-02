@@ -1,0 +1,108 @@
+import { expect, test, type Page } from '@playwright/test'
+import { unzipSync } from 'fflate'
+import { readFile } from 'node:fs/promises'
+
+declare global {
+  interface Window {
+    showDirectoryPicker?: () => Promise<FileSystemDirectoryHandle>
+  }
+}
+
+const file = (name: string, content: string) => ({ name, mimeType: 'application/octet-stream', buffer: Buffer.from(content) })
+
+async function openTool(page: Page) {
+  await page.goto('/')
+  await page.getByRole('tab', { name: 'Renommer des fichiers' }).click()
+}
+
+test('importe des fichiers et télécharge une copie renommée en ZIP', async ({ page }) => {
+  await openTool(page)
+  await page.getByLabel('Ajouter des fichiers').setInputFiles([file('IMG_8961.JPG', 'c'), file('IMG_8921.jpg', 'b'), file('IMG_10.jpg', 'a')])
+  await expect(page.getByText('3 fichiers importés')).toBeVisible()
+
+  // Modèle par défaut, tri par nom en tenant compte des nombres : IMG_10 passe avant IMG_8921.
+  await expect(page.getByRole('row', { name: /IMG_10\.jpg.*Photo 001\.jpg/ })).toBeVisible()
+  await expect(page.getByRole('row', { name: /IMG_8961\.JPG.*Photo 003\.JPG/ })).toBeVisible()
+
+  await page.getByLabel('Mettre l’extension en minuscules').check()
+  await page.getByLabel('Modèle de nom').fill('Séminaire Gorée {n:01}')
+  await page.getByLabel('Premier numéro').fill('5')
+  await expect(page.getByRole('row', { name: /IMG_8961\.JPG.*Séminaire Gorée 07\.jpg/ })).toBeVisible()
+
+  const downloadPromise = page.waitForEvent('download')
+  await page.getByRole('button', { name: 'Télécharger le ZIP (3 fichiers)' }).click()
+  const download = await downloadPromise
+  expect(download.suggestedFilename()).toBe('fichiers renommés.zip')
+
+  const files = unzipSync(new Uint8Array(await readFile(await download.path())))
+  const contents = Object.fromEntries(Object.entries(files).map(([name, data]) => [name, new TextDecoder().decode(data)]))
+  expect(contents).toEqual({ 'Séminaire Gorée 05.jpg': 'a', 'Séminaire Gorée 06.jpg': 'b', 'Séminaire Gorée 07.jpg': 'c' })
+})
+
+test('les modèles prêts à l’emploi et les erreurs de modèle', async ({ page }) => {
+  await openTool(page)
+  await page.getByLabel('Ajouter des fichiers').setInputFiles([file('Réunion du Comité.pdf', 'x')])
+  await page.getByRole('button', { name: 'Nettoyer le nom' }).click()
+  await expect(page.getByRole('cell', { name: 'reunion-du-comite.pdf' })).toBeVisible()
+
+  await page.getByLabel('Modèle de nom').fill('{auteur}')
+  await expect(page.getByText('{auteur} n’existe pas')).toBeVisible()
+  await expect(page.getByRole('button', { name: /Télécharger le ZIP/ })).toBeDisabled()
+})
+
+test.describe('renommage sur place (File System Access API)', () => {
+  // Le sélecteur de dossier natif n'est pas pilotable : on le remplace par le stockage privé du
+  // navigateur (OPFS), qui expose la même API de dossiers et de fichiers.
+  test.beforeEach(async ({ page }) => {
+    await page.addInitScript(() => {
+      window.showDirectoryPicker = async () => {
+        const root = await navigator.storage.getDirectory()
+        for await (const name of root.keys()) await root.removeEntry(name, { recursive: true })
+        for (const [name, text] of [['IMG_2.txt', 'deux'], ['IMG_1.txt', 'un'], ['.DS_Store', 'mac']]) {
+          const writable = await (await root.getFileHandle(name, { create: true })).createWritable()
+          await writable.write(text)
+          await writable.close()
+        }
+        await root.getDirectoryHandle('Photo 002.txt', { create: true }) // un sous-dossier qui porte un nom visé
+        return root
+      }
+    })
+  })
+
+  const listOpfs = (page: Page) =>
+    page.evaluate(async () => {
+      const root = await navigator.storage.getDirectory()
+      const out: Record<string, string> = {}
+      for await (const [name, entry] of root.entries()) {
+        out[name] = entry.kind === 'file' ? await (await (entry as FileSystemFileHandle).getFile()).text() : '(dossier)'
+      }
+      return out
+    })
+
+  test('renomme dans le dossier, évite les noms pris, puis annule', async ({ page }) => {
+    await openTool(page)
+    await page.getByRole('button', { name: 'Choisir un dossier' }).click()
+    await expect(page.getByText(/Dossier .*: 2 fichiers/)).toBeVisible()
+
+    // « Photo 002.txt » est déjà pris par un sous-dossier : le 2e fichier reçoit « (2) ».
+    await expect(page.getByRole('row', { name: /IMG_2\.txt.*Photo 002 \(2\)\.txt.*Doublon renommé/ })).toBeVisible()
+
+    await page.getByRole('button', { name: 'Renommer 2 fichiers' }).click()
+    await expect(page.getByText('2 fichiers renommés')).toBeVisible()
+    expect(await listOpfs(page)).toEqual({
+      'Photo 001.txt': 'un',
+      'Photo 002 (2).txt': 'deux',
+      'Photo 002.txt': '(dossier)',
+      '.DS_Store': 'mac',
+    })
+
+    const downloadPromise = page.waitForEvent('download')
+    await page.getByRole('button', { name: 'Télécharger le journal (CSV)' }).click()
+    const csv = await readFile(await (await downloadPromise).path(), 'utf8')
+    expect(csv).toBe('﻿Ancien nom;Nouveau nom\r\nIMG_1.txt;Photo 001.txt\r\nIMG_2.txt;Photo 002 (2).txt\r\n')
+
+    await page.getByRole('button', { name: 'Annuler le renommage' }).click()
+    await expect(page.getByText('Renommage annulé')).toBeVisible()
+    expect(await listOpfs(page)).toEqual({ 'IMG_1.txt': 'un', 'IMG_2.txt': 'deux', 'Photo 002.txt': '(dossier)', '.DS_Store': 'mac' })
+  })
+})

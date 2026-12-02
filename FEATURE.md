@@ -11,7 +11,7 @@ Statuts : ✅ fait · 🚧 en cours · 📋 prévu · 💡 idée pour plus tard
 Utilisé par toutes les fonctionnalités qui produisent des noms de fichiers.
 
 - Variables : `{Nom}`, avec des noms de colonnes Excel qui peuvent contenir des espaces et des accents. La recherche tolère la casse, les accents et les espaces autour (`{prenom}` trouve la colonne « Prénom »).
-- Formats : `{n:001}` pour un compteur sur 3 chiffres, `{date:JJ-MM-AAAA}` pour une date (jetons `AAAA`, `AA`, `MM`, `JJ`, `HH`, `mm`, `ss`).
+- Formats : `{n:001}` (ou `{n:000}`) pour un compteur sur 3 chiffres, `{date:JJ-MM-AAAA}` pour une date (jetons `AAAA`, `AA`, `MM`, `JJ`, `HH`, `mm`, `ss`).
 - Filtres : `{Nom|maj}`, `|min`, `|titre`, `|sansaccents`, `|sansespace` (espaces remplacés par `_`) ou `|sansespace:-` (par `-`), qu'on peut enchaîner. Les espaces en début et fin sont supprimés, et plusieurs espaces de suite ne donnent qu'un seul séparateur.
 - `{{` et `}}` pour écrire des accolades.
 - Nettoyage des noms (caractères interdits, noms réservés de Windows, longueur maximale, séparateurs orphelins quand une case est vide) et ajout de « (2) », « (3) »… en cas de doublon.
@@ -39,18 +39,32 @@ Règles :
 
 Pour les cas où la répartition n'est pas régulière, voir « Associer automatiquement les pages au bon nom » plus bas.
 
-### Renommage en masse de plusieurs fichiers 🚧
+### Renommage en masse de plusieurs fichiers ✅
 
 Renommer plusieurs fichiers d'un coup en les important ou en ajoutant un dossier contenant ces fichiers. Le modèle de nom doit proposer plusieurs patterns à suivre.
 
 Exemple : on peut avoir les fichiers comme IMG_8921.jpg, IMG_8922.jpg, IMG_8961.jpg… qu'on veut renommer en « Nom du fichier {pattern}.jpg ».
 
-Deux modes selon le navigateur :
+Deux modes :
 
-- **Chrome et Edge (ordinateur)** : on choisit un dossier et les fichiers sont renommés sur place.
-- **Safari, Firefox, mobile** : on importe les fichiers et on télécharge un ZIP avec les nouveaux noms.
+- **Renommer directement dans un dossier** (Chrome et Edge sur ordinateur) : on choisit un dossier, les fichiers sont renommés sur place. Juste après, on peut annuler le renommage et télécharger un journal CSV « ancien nom ; nouveau nom » (lisible dans Excel).
+- **Importer des fichiers** (tous les navigateurs) : on ajoute des fichiers ou un dossier entier, ou on les glisse dans la zone. On télécharge un ZIP avec une copie renommée, les originaux ne changent pas.
 
-Fait : l'aperçu d'un modèle sur des noms d'exemple. Reste : l'import des fichiers, les deux modes ci-dessus.
+Le nom :
+
+- Modèles prêts à l'emploi : « Texte + numéro », « Date + numéro », « Nom d'origine + date », « Nettoyer le nom » (sans accents, minuscules, tirets à la place des espaces).
+- Variables : `{nom}` (nom d'origine sans extension), `{n:001}` (numéro), `{date:AAAA-MM-JJ}` (date du jour), `{datefichier:AAAA-MM-JJ}` (date de modification du fichier), `{ext}`. Tous les filtres du moteur de modèles marchent.
+- Options : ordre de numérotation (nom, date de modification ou ordre d'ajout), premier numéro, « remplacer tel texte par tel texte » dans `{nom}`, extension en minuscules.
+- L'aperçu montre l'ancien et le nouveau nom de chaque fichier, avec les fichiers inchangés et les doublons renommés.
+
+Règles :
+
+- Le tri par nom tient compte des nombres : IMG_10 passe avant IMG_8921.
+- L'extension d'origine est toujours gardée.
+- Les fichiers cachés et système (.DS_Store, Thumbs.db, desktop.ini) sont laissés de côté.
+- En mode dossier, seuls les fichiers du premier niveau sont renommés. Les sous-dossiers et fichiers ignorés gardent leur nom, et aucun fichier ne peut prendre leur nom (on ajoute « (2) »).
+- Le renommage se fait en deux temps (nom temporaire, puis nom final). Échanger deux noms ou ne changer que la casse marche donc sans souci. Si une étape échoue, tout est remis comme avant.
+- Avec « Ajouter un dossier », les fichiers des sous-dossiers sont tous mis à plat dans le ZIP.
 
 ## Fonctionnalités proposées
 
@@ -65,7 +79,7 @@ Fait : l'aperçu d'un modèle sur des noms d'exemple. Reste : l'import des fichi
 
 - 📋 **Renommer à partir d'un fichier Excel** : une colonne avec l'ancien nom, une colonne avec le nouveau.
 - 📋 **Ranger dans des dossiers selon un modèle**, par exemple `{date:AAAA}/{date:MM}/` ou une colonne Excel.
-- 📋 **Historique et annulation** : un journal CSV « ancien nom → nouveau nom », qui permet de revenir en arrière.
+- 🚧 **Historique et annulation** : le journal CSV et l'annulation juste après le renommage sont faits. Reste à pouvoir annuler plus tard, à partir d'un journal CSV réimporté.
 - 📋 **Détecter les doublons** : même contenu, noms différents.
 - 📋 **Modèles sauvegardés** : retrouver ses modèles préférés d'une session à l'autre.
 - 📋 **Variables issues des photos** : date de prise de vue, appareil (données EXIF).

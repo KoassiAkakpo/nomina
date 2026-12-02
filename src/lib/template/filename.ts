@@ -36,9 +36,10 @@ function trimSeparators(s: string): string {
 /**
  * Évite les doublons en ajoutant « (2) », « (3) »… avant l'extension.
  * La comparaison ignore la casse, comme les systèmes de fichiers de macOS et Windows.
+ * `reserved` : noms déjà pris par ailleurs (autres fichiers du dossier), à ne jamais produire.
  */
-export function dedupeFileNames(names: string[]): string[] {
-  const used = new Set<string>()
+export function dedupeFileNames(names: string[], reserved: Iterable<string> = []): string[] {
+  const used = new Set(Array.from(reserved, (r) => r.toLowerCase()))
   return names.map((name) => {
     let candidate = name
     const { base, ext } = splitExtension(name)
@@ -48,4 +49,11 @@ export function dedupeFileNames(names: string[]): string[] {
     used.add(candidate.toLowerCase())
     return candidate
   })
+}
+
+const IGNORED_FILES = new Set(['.ds_store', 'thumbs.db', 'desktop.ini'])
+
+/** Fichiers système ou cachés qu'on ne propose jamais de renommer. */
+export function isIgnoredFile(name: string): boolean {
+  return name.startsWith('.') || IGNORED_FILES.has(name.toLowerCase())
 }

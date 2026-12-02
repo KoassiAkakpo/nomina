@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { dedupeFileNames, parseTemplate, renderTemplate, sanitizeBaseName, splitExtension, TemplateSyntaxError } from '.'
+import { dedupeFileNames, isIgnoredFile, parseTemplate, renderTemplate, sanitizeBaseName, splitExtension, TemplateSyntaxError } from '.'
 
 describe('parseTemplate', () => {
   it('découpe texte, variables, formats et filtres', () => {
@@ -62,6 +62,7 @@ describe('renderTemplate', () => {
   it('formate les compteurs et les dates', () => {
     const r = renderTemplate('{n:0000}_{date}_{date:JJ.MM.AA HHhmm}', { n: 7, date: new Date(2026, 0, 5, 9, 3) })
     expect(r.output).toBe('0007_2026-01-05_05.01.26 09h03')
+    expect(renderTemplate('{n:001} {n:01} {n:1}', { n: 5 }).output).toBe('005 05 5')
   })
 
   it('retrouve une colonne malgré la casse, les accents et les espaces', () => {
@@ -95,5 +96,13 @@ describe('noms de fichiers', () => {
 
   it('dédoublonne sans tenir compte de la casse', () => {
     expect(dedupeFileNames(['a.pdf', 'A.pdf', 'a (2).pdf', 'b'])).toEqual(['a.pdf', 'A (2).pdf', 'a (2) (2).pdf', 'b'])
+  })
+
+  it('ne produit jamais un nom réservé', () => {
+    expect(dedupeFileNames(['a.jpg', 'b.jpg'], ['A.JPG'])).toEqual(['a (2).jpg', 'b.jpg'])
+  })
+
+  it('ignore les fichiers système et cachés', () => {
+    expect(['.DS_Store', 'Thumbs.db', '.cache', 'photo.jpg'].map(isIgnoredFile)).toEqual([true, true, true, false])
   })
 })

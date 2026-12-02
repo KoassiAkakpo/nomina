@@ -1,4 +1,4 @@
-import { zipSync, type Zippable } from 'fflate'
+import { Zip, ZipPassThrough, zipSync, type Zippable } from 'fflate'
 
 export interface OutputFile {
   name: string
@@ -10,4 +10,34 @@ export function zipFiles(files: OutputFile[]): Uint8Array {
   const entries: Zippable = {}
   for (const f of files) entries[f.name] = [f.data, { level: 0 }]
   return zipSync(entries)
+}
+
+export interface LazyEntry {
+  name: string
+  /** Lu au dernier moment, un fichier à la fois. */
+  read: () => Promise<Uint8Array>
+}
+
+/**
+ * ZIP construit fichier par fichier : un seul fichier source est en mémoire à la fois.
+ * Renvoie les morceaux du ZIP, à assembler par exemple dans un Blob (que le navigateur peut garder sur disque).
+ */
+export async function zipLazy(entries: LazyEntry[], onProgress?: (done: number, total: number) => void): Promise<Uint8Array[]> {
+  const chunks: Uint8Array[] = []
+  let failure: Error | null = null
+  const zip = new Zip((err, chunk) => {
+    if (err) failure = err
+    else chunks.push(chunk)
+  })
+
+  for (const [i, entry] of entries.entries()) {
+    const file = new ZipPassThrough(entry.name)
+    zip.add(file)
+    file.push(await entry.read(), true)
+    if (failure) throw failure
+    onProgress?.(i + 1, entries.length)
+  }
+  zip.end()
+  if (failure) throw failure
+  return chunks
 }

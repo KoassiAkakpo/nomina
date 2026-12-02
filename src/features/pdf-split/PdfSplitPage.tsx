@@ -1,12 +1,14 @@
 import { proxy } from 'comlink'
 import { AlertTriangle, Download, FileSpreadsheet, FileText, Loader2 } from 'lucide-react'
-import { useMemo, useState, type ReactNode } from 'react'
+import { useMemo, useState } from 'react'
 import { FileDropZone } from '@/components/FileDropZone'
+import { Step } from '@/components/Step'
 import { TemplateField } from '@/components/TemplateField'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
 import type { Sheet } from '@/lib/excel/read'
+import { plural } from '@/lib/format'
 import { describePdfError } from '@/lib/pdf/errors'
 import { splitExtension } from '@/lib/template'
 import { downloadBlob } from '@/platform/download'
@@ -26,8 +28,6 @@ interface LoadedWorkbook {
 }
 
 type Generation = { status: 'idle' } | { status: 'running'; done: number; total: number } | { status: 'error'; message: string }
-
-const plural = (n: number, word: string) => `${n} ${word}${n > 1 ? 's' : ''}`
 
 export function PdfSplitPage() {
   const [pdfFile, setPdfFile] = useState<File | null>(null)
@@ -214,14 +214,3 @@ export function PdfSplitPage() {
   )
 }
 
-function Step({ n, title, children }: { n: number; title: string; children: ReactNode }) {
-  return (
-    <section className="space-y-4" aria-labelledby={`step-${n}`}>
-      <h2 id={`step-${n}`} className="flex items-center gap-2 text-lg font-medium">
-        <span className="flex size-6 items-center justify-center rounded-full bg-primary text-xs text-primary-foreground">{n}</span>
-        {title}
-      </h2>
-      {children}
-    </section>
-  )
-}
