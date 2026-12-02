@@ -25,6 +25,8 @@ Utilisé par toutes les fonctionnalités qui produisent des noms de fichiers.
 
 On upload un fichier PDF de plusieurs pages à découper individuellement. Chaque page (ou une suite de pages) du fichier est relative à une ligne dans un fichier Excel à uploader également. Une ou plusieurs colonnes du fichier Excel peuvent servir de base pour nommer les fichiers individuels en utilisant les noms des colonnes comme modèle de nom.
 
+On peut aussi découper sans Excel, voir « Découper toutes les N pages ou par signet » juste après.
+
 Fonctionnement :
 
 1. On ajoute le PDF et le fichier Excel (.xlsx, .xls, .ods ou .csv), par glisser-déposer ou en cliquant. Si le classeur a plusieurs feuilles, on choisit la bonne. On choisit ensuite comment répartir les pages (voir plus bas).
@@ -50,6 +52,16 @@ Règles communes :
 - Une variable qui ne correspond à aucune colonne bloque aussi la découpe (c'est presque toujours une faute de frappe).
 - Les caractères `{ } | :` dans les en-têtes Excel sont remplacés par des espaces, pour que chaque colonne reste utilisable dans un modèle.
 - Les PDF protégés par mot de passe sont refusés avec un message clair.
+
+### Découper toutes les N pages ou par signet ✅
+
+Dans le même outil, on choisit d'abord comment découper : « Un fichier par ligne d'un Excel » (ci-dessus), « Toutes les N pages » ou « Un fichier par signet ». Les deux derniers n'ont pas besoin d'Excel.
+
+- **Toutes les N pages** : on indique le nombre de pages par fichier. Le dernier fichier peut en avoir moins (5 pages par 2 donnent 2, 2 et 1).
+- **Par signet** : chaque signet du PDF (le sommaire cliquable) donne un fichier, de sa page jusqu'au signet suivant. Si le sommaire a plusieurs niveaux, on choisit jusqu'où descendre (signets principaux, chapitres, sections…). Le niveau proposé est le premier qui donne au moins deux fichiers, pour qu'un PDF dont le seul signet principal est le titre soit découpé par chapitres.
+- Variables du modèle : `{nom}` (nom du PDF sans extension), `{n:01}`, `{pages}`, `{date:AAAA-MM-JJ}`, et `{signet}` (titre du signet) pour la découpe par signet. Modèles proposés : `{nom} p{pages}` et `{n:00} {signet}`.
+- Les pages avant le premier signet sont mises de côté et signalées. Deux signets sur la même page ne donnent qu'un fichier, celui du premier, et l'autre est signalé.
+- Un PDF sans signets est refusé dans ce mode, avec un message qui propose la découpe toutes les N pages.
 
 ### Renommage en masse de plusieurs fichiers ✅
 
@@ -84,7 +96,7 @@ Règles :
 
 - ✅ **Associer automatiquement les pages au bon nom** : fait, c'est le mode « D'après le texte des pages » de la découpe.
 - 💡 **Reconnaître le texte des PDF scannés** (OCR), pour utiliser le mode texte sur des scans.
-- 📋 **Découper selon les signets ou toutes les N pages.**
+- ✅ **Découper selon les signets ou toutes les N pages** : fait, voir plus haut.
 - 📋 **Fusionner des PDF**, et réorganiser, faire pivoter ou supprimer des pages.
 - 📋 **Numéroter ou tamponner les pages** : numéro, date, filigrane « Copie ».
 

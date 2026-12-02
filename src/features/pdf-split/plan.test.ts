@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest'
-import { buildSplitPlan, defaultTemplate, suggestMatchColumns } from './plan'
+import {
+  buildSplitPlan,
+  byBookmarks,
+  DEFAULT_PAGES_TEMPLATE,
+  defaultBookmarkTemplate,
+  defaultTemplate,
+  everyNPages,
+  suggestMatchColumns,
+} from './plan'
 
 const rows = [
   { Nom: 'Ba', Prénom: 'Awa' },
@@ -110,5 +118,43 @@ describe('suggestMatchColumns', () => {
   it('propose la première colonne aux valeurs uniques', () => {
     expect(suggestMatchColumns(['Nom', 'Matricule'], [{ Nom: 'Ba', Matricule: 1 }, { Nom: 'Ba', Matricule: 2 }])).toEqual(['Matricule'])
     expect(suggestMatchColumns(['Nom'], [{ Nom: 'Ba' }, { Nom: 'Ba' }])).toEqual(['Nom'])
+  })
+})
+
+describe('découpes sans Excel', () => {
+  it('toutes les N pages', () => {
+    const { rows, assignment } = everyNPages('Contrat', 5, 2)
+    const plan = buildSplitPlan({ rows, assignment, template: DEFAULT_PAGES_TEMPLATE })
+    expect(plan.ready).toBe(true)
+    expect(plan.items.map((i) => i.fileName)).toEqual(['Contrat p1-2.pdf', 'Contrat p3-4.pdf', 'Contrat p5.pdf'])
+    expect(plan.pagesPerFile).toBeUndefined()
+  })
+
+  it('bloque sur un nombre de pages invalide', () => {
+    const { rows, assignment } = everyNPages('Contrat', 5, 0)
+    const plan = buildSplitPlan({ rows, assignment, template: '{nom}' })
+    expect(plan.ready).toBe(false)
+    expect(plan.pagesError).toMatch(/au moins 1/)
+  })
+
+  it('par signet', () => {
+    const bookmarks = [
+      { title: 'Introduction', page: 1, level: 1 },
+      { title: 'Budget : 2026/2027', page: 3, level: 1 },
+    ]
+    const { rows, assignment, split } = byBookmarks('Rapport', 4, bookmarks, 1)
+    const plan = buildSplitPlan({ rows, assignment, template: defaultBookmarkTemplate(split.sections.length) })
+    expect(plan.ready).toBe(true)
+    expect(plan.items.map((i) => i.fileName)).toEqual(['01 Introduction.pdf', '02 Budget _ 2026_2027.pdf'])
+  })
+
+  it('bloque sur un PDF sans signets', () => {
+    const { rows, assignment } = byBookmarks('Rapport', 4, [], 1)
+    expect(buildSplitPlan({ rows, assignment, template: '{signet}' }).pagesError).toMatch(/pas de signets/)
+  })
+
+  it('numérote sur assez de chiffres', () => {
+    expect(defaultBookmarkTemplate(5)).toBe('{n:00} {signet}')
+    expect(defaultBookmarkTemplate(120)).toBe('{n:000} {signet}')
   })
 })

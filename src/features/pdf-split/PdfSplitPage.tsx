@@ -3,20 +3,36 @@ import { AlertTriangle, Download, FileSpreadsheet, FileText, Loader2 } from 'luc
 import { useMemo, useRef, useState } from 'react'
 import { FileDropZone } from '@/components/FileDropZone'
 import { Step } from '@/components/Step'
-import { TemplateField } from '@/components/TemplateField'
+import { TemplateField, type TemplateVariable } from '@/components/TemplateField'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import type { Sheet } from '@/lib/excel/read'
 import { plural } from '@/lib/format'
+import { defaultBookmarkLevel, type Bookmark, type BookmarkSplit } from '@/lib/pdf/bookmarks'
 import { describePdfError } from '@/lib/pdf/errors'
 import { formatPageList } from '@/lib/pdf/match'
 import { splitExtension } from '@/lib/template'
 import { downloadBlob } from '@/platform/download'
-import { extractPageTexts } from '@/platform/pdf-text'
+import { extractBookmarks, extractPageTexts } from '@/platform/pdfjs'
 import { pdfWorker } from '@/workers/pdf'
-import { BUILTIN_VARIABLES, buildSplitPlan, defaultTemplate, suggestMatchColumns, type PageAssignment } from './plan'
+import {
+  BOOKMARK_VARIABLES,
+  BUILTIN_VARIABLES,
+  buildSplitPlan,
+  byBookmarks,
+  DEFAULT_PAGES_TEMPLATE,
+  defaultBookmarkTemplate,
+  defaultTemplate,
+  everyNPages,
+  PAGES_VARIABLES,
+  suggestMatchColumns,
+  type PageAssignment,
+  type SplitPlan,
+} from './plan'
 import { PlanTable } from './PlanTable'
+import { useJob } from './useJob'
 
 interface LoadedPdf {
   file: File
@@ -29,14 +45,21 @@ interface LoadedWorkbook {
   sheets: Sheet[]
 }
 
-type Mode = PageAssignment['mode']
+/** D'où viennent les fichiers : les lignes d'un Excel, des paquets de N pages, ou les signets du PDF. */
+type Source = 'excel' | 'pages' | 'signets'
+/** Répartition des pages entre les lignes de l'Excel. */
+type Mode = 'egal' | 'texte'
 
-/** Texte des pages, extrait à la demande en mode texte. */
-type PageTexts =
-  | { status: 'idle' }
-  | { status: 'running'; done: number; total: number }
-  | { status: 'done'; texts: string[] }
-  | { status: 'error'; message: string }
+const SOURCES: [Source, string][] = [
+  ['excel', 'Un fichier par ligne d’un Excel'],
+  ['pages', 'Toutes les N pages'],
+  ['signets', 'Un fichier par signet'],
+]
+
+const MODES: [Mode, string][] = [
+  ['egal', 'À parts égales, dans l’ordre'],
+  ['texte', 'D’après le texte des pages'],
+]
 
 type Generation = { status: 'idle' } | { status: 'running'; done: number; total: number } | { status: 'error'; message: string }
 
@@ -49,46 +72,59 @@ export function PdfSplitPage() {
   const [workbookError, setWorkbookError] = useState<string>()
   const [sheetIndex, setSheetIndex] = useState(0)
 
-  const [template, setTemplate] = useState('')
-  const [templateTouched, setTemplateTouched] = useState(false)
-  const [generation, setGeneration] = useState<Generation>({ status: 'idle' })
-
+  const [source, setSource] = useState<Source>('excel')
   const [mode, setMode] = useState<Mode>('egal')
   const [matchColumns, setMatchColumns] = useState<string[]>([])
-  const [pageTexts, setPageTexts] = useState<PageTexts>({ status: 'idle' })
+  const [pagesPerFile, setPagesPerFile] = useState('1')
+  const [bookmarkLevel, setBookmarkLevel] = useState<number>()
+
+  // Un modèle par source. Tant qu'on n'y a pas touché, c'est le modèle proposé qui s'applique.
+  const [templates, setTemplates] = useState<Partial<Record<Source, string>>>({})
+  const [generation, setGeneration] = useState<Generation>({ status: 'idle' })
+
+  // Lectures faites par pdf.js, seulement quand le mode choisi en a besoin, et une fois par PDF.
+  const texts = useJob<string[]>()
+  const outline = useJob<Bookmark[]>()
 
   const sheet = workbook?.sheets[sheetIndex]
 
-  // Le texte n'est extrait qu'en mode texte, une fois par PDF. Le numéro permet d'ignorer
-  // une extraction devenue inutile parce qu'un autre PDF a été chargé entre-temps.
-  const extraction = useRef(0)
-  const extractTexts = (target: LoadedPdf) => {
-    const id = ++extraction.current
-    const current = () => id === extraction.current
-    setPageTexts({ status: 'running', done: 0, total: target.pageCount })
-    extractPageTexts(target.bytes, (done, total) => current() && setPageTexts({ status: 'running', done, total }))
-      .then((texts) => current() && setPageTexts({ status: 'done', texts }))
-      .catch((e) => current() && setPageTexts({ status: 'error', message: describePdfError(e) }))
+  const analyse = (target: LoadedPdf, src: Source, m: Mode, force = false) => {
+    if (src === 'excel' && m === 'texte' && (force || texts.needed)) {
+      texts.start((progress) => extractPageTexts(target.bytes, progress))
+    }
+    if (src === 'signets' && (force || outline.needed)) outline.start(() => extractBookmarks(target.bytes))
+  }
+
+  // Le choix courant, lu à la fin du chargement d'un PDF : il a pu changer pendant le chargement.
+  const choice = useRef<{ source: Source; mode: Mode }>({ source, mode })
+
+  const chooseSource = (value: Source) => {
+    choice.current.source = value
+    setSource(value)
+    setGeneration({ status: 'idle' })
+    if (pdf) analyse(pdf, value, mode)
   }
 
   const chooseMode = (value: Mode) => {
+    choice.current.mode = value
     setMode(value)
-    if (value === 'texte' && pdf && (pageTexts.status === 'idle' || pageTexts.status === 'error')) extractTexts(pdf)
+    if (pdf) analyse(pdf, source, value)
   }
 
   const loadPdf = async (file: File) => {
     setPdfFile(file)
     setPdf(null)
     setPdfError(undefined)
-    extraction.current++
-    setPageTexts({ status: 'idle' })
+    texts.reset()
+    outline.reset()
+    setBookmarkLevel(undefined)
     setGeneration({ status: 'idle' })
     try {
       const bytes = new Uint8Array(await file.arrayBuffer())
       const pageCount = await pdfWorker().getPageCount(bytes)
       const loaded = { file, bytes, pageCount }
       setPdf(loaded)
-      if (mode === 'texte') extractTexts(loaded)
+      analyse(loaded, choice.current.source, choice.current.mode, true)
     } catch (e) {
       setPdfError(describePdfError(e))
     }
@@ -97,7 +133,6 @@ export function PdfSplitPage() {
   const selectSheet = (sheets: Sheet[], index: number) => {
     setSheetIndex(index)
     setMatchColumns(suggestMatchColumns(sheets[index]?.columns ?? [], sheets[index]?.rows ?? []))
-    if (!templateTouched) setTemplate(defaultTemplate(sheets[index]?.columns ?? []))
   }
 
   const loadWorkbook = async (file: File) => {
@@ -118,12 +153,33 @@ export function PdfSplitPage() {
     }
   }
 
-  const texts = pageTexts.status === 'done' ? pageTexts.texts : undefined
+  const pdfName = pdf ? splitExtension(pdf.file.name).base : ''
+  const bookmarks = outline.value
+  const level = bookmarkLevel ?? (bookmarks ? defaultBookmarkLevel(bookmarks) : 1)
+
+  const fixed = useMemo(() => {
+    if (!pdf) return undefined
+    if (source === 'pages') return everyNPages(pdfName, pdf.pageCount, Number(pagesPerFile))
+    if (source === 'signets' && bookmarks) return byBookmarks(pdfName, pdf.pageCount, bookmarks, level)
+    return undefined
+  }, [pdf, pdfName, source, pagesPerFile, bookmarks, level])
+
+  const defaults: Record<Source, string> = {
+    excel: defaultTemplate(sheet?.columns ?? []),
+    pages: DEFAULT_PAGES_TEMPLATE,
+    signets: defaultBookmarkTemplate(fixed?.rows.length ?? 0),
+  }
+  const template = templates[source] ?? defaults[source]
+
+  const pageTexts = texts.value
   const plan = useMemo(() => {
-    if (!sheet) return undefined
-    const assignment: PageAssignment = mode === 'egal' ? { mode } : { mode, columns: matchColumns, pageTexts: texts }
-    return buildSplitPlan({ pageCount: pdf?.pageCount, rows: sheet.rows, template, assignment })
-  }, [sheet, pdf?.pageCount, template, mode, matchColumns, texts])
+    if (source === 'excel') {
+      if (!sheet) return undefined
+      const assignment: PageAssignment = mode === 'egal' ? { mode } : { mode, columns: matchColumns, pageTexts }
+      return buildSplitPlan({ pageCount: pdf?.pageCount, rows: sheet.rows, template, assignment })
+    }
+    return fixed && buildSplitPlan({ rows: fixed.rows, template, assignment: fixed.assignment })
+  }, [source, sheet, mode, matchColumns, pageTexts, pdf?.pageCount, template, fixed])
 
   const toggleColumn = (column: string) =>
     setMatchColumns((cols) => (cols.includes(column) ? cols.filter((c) => c !== column) : [...cols, column]))
@@ -139,16 +195,32 @@ export function PdfSplitPage() {
         items.map((i) => i.fileName),
         proxy((done: number, total: number) => setGeneration({ status: 'running', done, total })),
       )
-      downloadBlob(zip as Uint8Array<ArrayBuffer>, `${splitExtension(pdf.file.name).base} - découpé.zip`, 'application/zip')
+      downloadBlob(zip as Uint8Array<ArrayBuffer>, `${pdfName} - découpé.zip`, 'application/zip')
       setGeneration({ status: 'idle' })
     } catch (e) {
       setGeneration({ status: 'error', message: describePdfError(e) })
     }
   }
 
+  const variables: { main: TemplateVariable[]; extra: TemplateVariable[] } =
+    source === 'excel'
+      ? {
+          main: (sheet?.columns ?? []).map((c) => ({ insert: `{${c}}`, label: c, title: `Colonne « ${c} »` })),
+          extra: BUILTIN_VARIABLES.map((v) => ({ insert: v.example, title: v.label })),
+        }
+      : {
+          main: (source === 'signets' ? BOOKMARK_VARIABLES : PAGES_VARIABLES).map((v) => ({ insert: v.example, title: v.label })),
+          extra: [],
+        }
+
   return (
     <div className="space-y-8">
       <Step n={1} title="Les fichiers">
+        <fieldset className="space-y-2">
+          <legend className="text-sm font-medium">Découper</legend>
+          <RadioRow name="source" options={SOURCES} value={source} onChange={chooseSource} />
+        </fieldset>
+
         <div className="grid gap-4 sm:grid-cols-2">
           <FileDropZone
             label="Fichier PDF"
@@ -160,58 +232,71 @@ export function PdfSplitPage() {
             error={pdfError}
             onFile={loadPdf}
           />
-          <div className="space-y-2">
-            <FileDropZone
-              label="Fichier Excel"
-              extensions={['.xlsx', '.xls', '.ods', '.csv']}
-              icon={FileSpreadsheet}
-              file={workbook?.file}
-              detail={sheet && `${plural(sheet.rows.length, 'ligne')}, ${plural(sheet.columns.length, 'colonne')}`}
-              error={workbookError}
-              onFile={loadWorkbook}
-            />
-            {workbook && workbook.sheets.length > 1 && (
-              <div className="flex items-center gap-2 text-sm">
-                <Label htmlFor="sheet-select">Feuille</Label>
-                <select
-                  id="sheet-select"
-                  value={sheetIndex}
-                  onChange={(e) => selectSheet(workbook.sheets, Number(e.target.value))}
-                  className="h-8 rounded-md border border-input bg-transparent px-2"
-                >
-                  {workbook.sheets.map((s, i) => (
-                    <option key={s.name} value={i}>
-                      {s.name} ({plural(s.rows.length, 'ligne')})
-                    </option>
-                  ))}
-                </select>
-              </div>
-            )}
-          </div>
+          {source === 'excel' && (
+            <div className="space-y-2">
+              <FileDropZone
+                label="Fichier Excel"
+                extensions={['.xlsx', '.xls', '.ods', '.csv']}
+                icon={FileSpreadsheet}
+                file={workbook?.file}
+                detail={sheet && `${plural(sheet.rows.length, 'ligne')}, ${plural(sheet.columns.length, 'colonne')}`}
+                error={workbookError}
+                onFile={loadWorkbook}
+              />
+              {workbook && workbook.sheets.length > 1 && (
+                <div className="flex items-center gap-2 text-sm">
+                  <Label htmlFor="sheet-select">Feuille</Label>
+                  <select
+                    id="sheet-select"
+                    value={sheetIndex}
+                    onChange={(e) => selectSheet(workbook.sheets, Number(e.target.value))}
+                    className="h-8 rounded-md border border-input bg-transparent px-2"
+                  >
+                    {workbook.sheets.map((s, i) => (
+                      <option key={s.name} value={i}>
+                        {s.name} ({plural(s.rows.length, 'ligne')})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+            </div>
+          )}
+          {source === 'pages' && (
+            <div className="space-y-2">
+              <Label htmlFor="pages-per-file">Pages par fichier</Label>
+              <Input
+                id="pages-per-file"
+                type="number"
+                min={1}
+                step={1}
+                value={pagesPerFile}
+                onChange={(e) => setPagesPerFile(e.target.value)}
+                className="w-28"
+              />
+              <p className="text-sm text-muted-foreground">
+                Avec 2, les pages 1-2 vont dans le premier fichier, 3-4 dans le deuxième, etc. Le dernier fichier peut en avoir moins.
+              </p>
+            </div>
+          )}
+          {source === 'signets' && (
+            <BookmarkOptions job={outline.state} bookmarks={bookmarks} level={level} onLevel={setBookmarkLevel} />
+          )}
         </div>
-        <fieldset className="space-y-2">
-          <legend className="text-sm font-medium">Répartition des pages</legend>
-          <div className="flex flex-wrap gap-x-6 gap-y-1 text-sm">
-            {(
-              [
-                ['egal', 'À parts égales, dans l’ordre'],
-                ['texte', 'D’après le texte des pages'],
-              ] as const
-            ).map(([value, label]) => (
-              <label key={value} className="flex items-center gap-2">
-                <input type="radio" name="mode" value={value} checked={mode === value} onChange={() => chooseMode(value)} />
-                {label}
-              </label>
-            ))}
-          </div>
-          <p className="text-sm text-muted-foreground">
-            {mode === 'egal'
-              ? 'Chaque ligne de l’Excel correspond à un fichier. Avec 30 pages et 10 lignes, la ligne 1 reçoit les pages 1 à 3, la ligne 2 les pages 4 à 6, etc.'
-              : 'Chaque page va à la ligne dont les valeurs apparaissent dans son texte (le nom imprimé sur une attestation, un matricule…). Une page où rien n’est reconnu rejoint le fichier précédent. Le PDF peut être dans le désordre, et une page en trop ou en moins ne décale rien.'}
-          </p>
-        </fieldset>
 
-        {mode === 'texte' && sheet && (
+        {source === 'excel' && (
+          <fieldset className="space-y-2">
+            <legend className="text-sm font-medium">Répartition des pages</legend>
+            <RadioRow name="mode" options={MODES} value={mode} onChange={chooseMode} />
+            <p className="text-sm text-muted-foreground">
+              {mode === 'egal'
+                ? 'Chaque ligne de l’Excel correspond à un fichier. Avec 30 pages et 10 lignes, la ligne 1 reçoit les pages 1 à 3, la ligne 2 les pages 4 à 6, etc.'
+                : 'Chaque page va à la ligne dont les valeurs apparaissent dans son texte (le nom imprimé sur une attestation, un matricule…). Une page où rien n’est reconnu rejoint le fichier précédent. Le PDF peut être dans le désordre, et une page en trop ou en moins ne décale rien.'}
+            </p>
+          </fieldset>
+        )}
+
+        {source === 'excel' && mode === 'texte' && sheet && (
           <div className="space-y-2">
             <p className="text-sm font-medium" id="match-columns">
               Colonnes à chercher dans les pages
@@ -238,17 +323,14 @@ export function PdfSplitPage() {
         )}
       </Step>
 
-      {sheet && plan && (
+      {plan && (
         <>
           <Step n={2} title="Le nom des fichiers">
             <TemplateField
               value={template}
-              onChange={(v) => {
-                setTemplate(v)
-                setTemplateTouched(true)
-              }}
-              variables={sheet.columns.map((c) => ({ insert: `{${c}}`, label: c, title: `Colonne « ${c} »` }))}
-              extraVariables={BUILTIN_VARIABLES.map((v) => ({ insert: v.example, title: v.label }))}
+              onChange={(v) => setTemplates((t) => ({ ...t, [source]: v }))}
+              variables={variables.main}
+              extraVariables={variables.extra}
               error={plan.templateError?.message}
             />
           </Step>
@@ -257,10 +339,11 @@ export function PdfSplitPage() {
             {plan.pagesError && (
               <Alert variant="destructive">
                 <AlertTriangle />
-                <AlertTitle>Les pages ne correspondent pas aux lignes</AlertTitle>
+                <AlertTitle>{source === 'excel' ? 'Les pages ne correspondent pas aux lignes' : 'Découpe impossible'}</AlertTitle>
                 <AlertDescription>
                   {plan.pagesError}
-                  {mode === 'egal' &&
+                  {source === 'excel' &&
+                    mode === 'egal' &&
                     ' Vérifie qu’il n’y a pas de ligne en trop dans l’Excel (total, ligne de notes…) ou de page en trop dans le PDF (page de garde…). Tu peux aussi répartir les pages d’après leur texte.'}
                 </AlertDescription>
               </Alert>
@@ -270,30 +353,33 @@ export function PdfSplitPage() {
                 <AlertTriangle />
                 <AlertTitle>Variable inconnue</AlertTitle>
                 <AlertDescription>
-                  {plan.unknownVariables.map((v) => `{${v}}`).join(', ')} ne correspond à aucune colonne de la feuille.
+                  {plan.unknownVariables.map((v) => `{${v}}`).join(', ')}{' '}
+                  {source === 'excel' ? 'ne correspond à aucune colonne de la feuille.' : 'n’est pas une variable de ce mode de découpe.'}
                 </AlertDescription>
               </Alert>
             )}
-            {mode === 'texte' && pageTexts.status === 'running' && (
+            {source === 'excel' && mode === 'texte' && texts.state.status === 'running' && (
               <p className="flex items-center gap-2 text-sm text-muted-foreground">
-                <Loader2 className="size-4 animate-spin" /> Lecture du texte des pages… {pageTexts.done}/{pageTexts.total}
+                <Loader2 className="size-4 animate-spin" /> Lecture du texte des pages… {texts.state.done}/{texts.state.total}
               </p>
             )}
-            {mode === 'texte' && pageTexts.status === 'error' && (
+            {source === 'excel' && mode === 'texte' && texts.state.status === 'error' && (
               <p role="alert" className="text-sm text-destructive">
-                Impossible de lire le texte du PDF : {pageTexts.message}
+                Impossible de lire le texte du PDF : {texts.state.message}
               </p>
             )}
-            {plan.match && !plan.pagesError && <MatchSummary plan={plan} />}
-            {plan.pagesPerFile !== undefined && (
+            {source === 'excel' && plan.match && !plan.pagesError && <MatchSummary plan={plan} />}
+            {source === 'excel' && plan.pagesPerFile !== undefined && (
               <p className="text-sm">
                 {plural(plan.items.length, 'fichier')} de {plural(plan.pagesPerFile, 'page')}.
               </p>
             )}
-            {!plan.templateError && <PlanTable items={plan.items} />}
+            {source === 'pages' && !plan.pagesError && <ChunkSummary plan={plan} />}
+            {source === 'signets' && fixed?.split && !plan.pagesError && <BookmarkSummary plan={plan} split={fixed.split} />}
+            {!plan.templateError && <PlanTable items={plan.items} numberLabel={source === 'excel' ? 'Ligne' : 'N°'} />}
 
             <div className="flex flex-wrap items-center gap-3">
-              <Button onClick={generate} disabled={!plan.ready || generation.status === 'running'}>
+              <Button onClick={generate} disabled={!plan.ready || !pdf || generation.status === 'running'}>
                 {generation.status === 'running' ? <Loader2 className="animate-spin" /> : <Download />}
                 {generation.status === 'running'
                   ? `Découpe en cours… ${generation.done}/${generation.total}`
@@ -311,8 +397,127 @@ export function PdfSplitPage() {
   )
 }
 
+function RadioRow<T extends string>({
+  name,
+  options,
+  value,
+  onChange,
+}: {
+  name: string
+  options: [T, string][]
+  value: T
+  onChange: (value: T) => void
+}) {
+  return (
+    <div className="flex flex-wrap gap-x-6 gap-y-1 text-sm">
+      {options.map(([v, label]) => (
+        <label key={v} className="flex items-center gap-2">
+          <input type="radio" name={name} value={v} checked={value === v} onChange={() => onChange(v)} />
+          {label}
+        </label>
+      ))}
+    </div>
+  )
+}
 
-function MatchSummary({ plan }: { plan: ReturnType<typeof buildSplitPlan> }) {
+function BookmarkOptions({
+  job,
+  bookmarks,
+  level,
+  onLevel,
+}: {
+  job: ReturnType<typeof useJob<Bookmark[]>>['state']
+  bookmarks?: Bookmark[]
+  level: number
+  onLevel: (level: number) => void
+}) {
+  if (job.status === 'running') {
+    return (
+      <p className="flex items-center gap-2 text-sm text-muted-foreground">
+        <Loader2 className="size-4 animate-spin" /> Lecture des signets…
+      </p>
+    )
+  }
+  if (job.status === 'error') {
+    return <p role="alert" className="text-sm text-destructive">Impossible de lire les signets : {job.message}</p>
+  }
+  if (!bookmarks) {
+    return (
+      <p className="text-sm text-muted-foreground">
+        Chaque signet du PDF (le sommaire cliquable) donne un fichier, de sa page jusqu’au signet suivant.
+      </p>
+    )
+  }
+  const deepest = Math.max(1, ...bookmarks.map((b) => b.level))
+  return (
+    <div className="space-y-2 text-sm">
+      <p>{plural(bookmarks.length, 'signet')} dans ce PDF.</p>
+      {deepest > 1 && (
+        <div className="flex items-center gap-2">
+          <Label htmlFor="bookmark-level">Signets pris en compte</Label>
+          <select
+            id="bookmark-level"
+            value={level}
+            onChange={(e) => onLevel(Number(e.target.value))}
+            className="h-8 rounded-md border border-input bg-transparent px-2"
+          >
+            {Array.from({ length: deepest }, (_, i) => i + 1).map((l) => (
+              <option key={l} value={l}>
+                {l === 1 ? 'Principaux seulement' : `Jusqu’au niveau ${l}`} ({bookmarks.filter((b) => b.level <= l).length})
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
+      <p className="text-muted-foreground">Chaque signet donne un fichier, de sa page jusqu’au signet suivant.</p>
+    </div>
+  )
+}
+
+function ChunkSummary({ plan }: { plan: SplitPlan }) {
+  const sizes = plan.items.map((i) => (i.range ? i.range.end - i.range.start + 1 : 0))
+  if (sizes.length === 0) return null
+  const last = sizes[sizes.length - 1]
+  return (
+    <p className="text-sm">
+      {plural(plan.items.length, 'fichier')} de {plural(sizes[0], 'page')}
+      {sizes.length > 1 && last !== sizes[0] ? `, le dernier en a ${last}.` : '.'}
+    </p>
+  )
+}
+
+function BookmarkSummary({ plan, split }: { plan: SplitPlan; split: BookmarkSplit }) {
+  const lead = split.leadingPages
+  return (
+    <div className="space-y-2">
+      <p className="text-sm">{plural(plan.fileCount, 'fichier')}.</p>
+      {(lead || split.skipped.length > 0) && (
+        <Alert>
+          <AlertTriangle />
+          <AlertTitle>À vérifier</AlertTitle>
+          <AlertDescription>
+            <ul className="list-disc pl-4">
+              {lead && (
+                <li>
+                  {lead.start === lead.end ? `La page ${lead.start} est mise de côté` : `Les pages ${lead.start} à ${lead.end} sont mises de côté`}{' '}
+                  : elles viennent avant le premier signet.
+                </li>
+              )}
+              {split.skipped.length > 0 && (
+                <li>
+                  Sur la même page qu’un autre signet, donc sans fichier à eux :{' '}
+                  {split.skipped.map((b) => `« ${b.title} » (page ${b.page})`).join(', ')}.
+                </li>
+              )}
+            </ul>
+          </AlertDescription>
+        </Alert>
+      )}
+    </div>
+  )
+}
+
+function MatchSummary({ plan }: { plan: SplitPlan }) {
   const match = plan.match!
   const missing = plan.items.filter((i) => i.notFound).map((i) => i.n)
   const blank = new Set(match.blankRows)

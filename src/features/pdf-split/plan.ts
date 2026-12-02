@@ -1,6 +1,7 @@
 import type { Cell } from '@/lib/excel/read'
 import { formatPageList, matchPages, normalizeText, type PageMatch } from '@/lib/pdf/match'
-import { rangesForRows, type PageRange } from '@/lib/pdf/ranges'
+import { rangesFromBookmarks, type Bookmark, type BookmarkSplit } from '@/lib/pdf/bookmarks'
+import { rangesEvery, rangesForRows, type PageRange } from '@/lib/pdf/ranges'
 import {
   dedupeFileNames,
   formatDate,
@@ -19,6 +20,16 @@ export const BUILTIN_VARIABLES = [
   { key: 'pages', example: '{pages}', label: 'pages du fichier, ex. 4-6' },
   { key: 'date', example: '{date:AAAA-MM-JJ}', label: 'date du jour' },
 ] as const
+
+/** Variables des découpes sans Excel (toutes les N pages, par signet). */
+export const PAGES_VARIABLES = [
+  { key: 'nom', example: '{nom}', label: 'nom du PDF, sans extension' },
+  { key: 'n', example: '{n:01}', label: 'numéro du fichier' },
+  { key: 'pages', example: '{pages}', label: 'pages du fichier, ex. 4-6' },
+  { key: 'date', example: '{date:AAAA-MM-JJ}', label: 'date du jour' },
+] as const
+
+export const BOOKMARK_VARIABLES = [{ key: 'signet', example: '{signet}', label: 'titre du signet' }, ...PAGES_VARIABLES] as const
 
 export interface PlanItem {
   /** Numéro de la ligne dans les données, à partir de 1. */
@@ -51,9 +62,13 @@ export interface SplitPlan {
  * Comment les pages sont attribuées aux lignes :
  * - `egal` : à parts égales et dans l'ordre ;
  * - `texte` : chaque page va à la ligne dont les valeurs des `columns` apparaissent dans son texte.
- *   `pageTexts` est absent tant que le texte n'a pas été extrait.
+ *   `pageTexts` est absent tant que le texte n'a pas été extrait ;
+ * - `fixe` : une plage par ligne, calculée à l'avance (toutes les N pages, signets). `error` bloque la découpe.
  */
-export type PageAssignment = { mode: 'egal' } | { mode: 'texte'; columns: string[]; pageTexts?: string[] }
+export type PageAssignment =
+  | { mode: 'egal' }
+  | { mode: 'texte'; columns: string[]; pageTexts?: string[] }
+  | { mode: 'fixe'; ranges: PageRange[]; error?: string }
 
 export interface SplitPlanInput {
   /** Absent tant que le PDF n'est pas chargé : on peut déjà prévisualiser les noms. */
@@ -82,6 +97,9 @@ export function buildSplitPlan({
         pagesError = (e as Error).message
       }
     }
+  } else if (assignment.mode === 'fixe') {
+    ranges = assignment.ranges
+    pagesError = assignment.error
   } else if (assignment.columns.length === 0) {
     pagesError = 'Choisis au moins une colonne à chercher dans les pages.'
   } else if (assignment.pageTexts) {
@@ -191,6 +209,47 @@ function withBuiltins(row: Record<string, Cell>, n: number, range: PageRange | u
     if (!taken.has(normalizeKey(key))) vars[key] = value
   }
   return vars
+}
+
+/** Lignes et plages d'une découpe sans Excel, à passer à `buildSplitPlan()`. */
+export interface FixedSplit {
+  rows: Record<string, Cell>[]
+  assignment: PageAssignment
+  /** Découpe par signets : détail des signets retenus ou écartés. */
+  split?: BookmarkSplit
+}
+
+/** Un fichier toutes les `size` pages. */
+export function everyNPages(pdfName: string, pageCount: number, size: number): FixedSplit {
+  try {
+    const ranges = rangesEvery(pageCount, size)
+    return { rows: ranges.map(() => ({ nom: pdfName })), assignment: { mode: 'fixe', ranges } }
+  } catch (e) {
+    return { rows: [], assignment: { mode: 'fixe', ranges: [], error: (e as Error).message } }
+  }
+}
+
+/** Un fichier par signet, jusqu'au niveau `level`. */
+export function byBookmarks(pdfName: string, pageCount: number, bookmarks: Bookmark[], level: number): FixedSplit & { split: BookmarkSplit } {
+  const split = rangesFromBookmarks(pageCount, bookmarks, level)
+  const error =
+    bookmarks.length === 0
+      ? 'Ce PDF n’a pas de signets. Découpe-le plutôt toutes les N pages.'
+      : split.sections.length === 0
+        ? 'Aucun signet ne vise une page de ce PDF.'
+        : undefined
+  return {
+    rows: split.sections.map((s) => ({ signet: s.title, nom: pdfName })),
+    assignment: { mode: 'fixe', ranges: split.sections.map((s) => s.range), error },
+    split,
+  }
+}
+
+export const DEFAULT_PAGES_TEMPLATE = '{nom} p{pages}'
+
+/** « {n:00} {signet} », avec assez de chiffres pour que les fichiers restent dans l'ordre. */
+export function defaultBookmarkTemplate(count: number): string {
+  return `{n:${'0'.repeat(Math.max(2, String(count).length))}} {signet}`
 }
 
 /** Modèle proposé quand on charge un fichier Excel : les deux premières colonnes. */

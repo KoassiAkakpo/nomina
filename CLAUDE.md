@@ -69,12 +69,15 @@ Page ranges are **1-based and inclusive**. `rangesForRows()` spreads pages evenl
 
 Errors crossing the worker boundary lose their class, so `describePdfError()` matches on the message (encrypted PDF, not a PDF).
 
-Pages are assigned to rows in one of two modes (`PageAssignment` in [plan.ts](src/features/pdf-split/plan.ts)):
+The tool has three sources: one file per Excel row, every N pages, or one file per bookmark. Excel rows get their pages in one of the `PageAssignment` modes of [plan.ts](src/features/pdf-split/plan.ts):
 
 - `egal`: `rangesForRows()`, evenly and in order.
-- `texte`: [src/platform/pdf-text.ts](src/platform/pdf-text.ts) extracts each page's text with pdf.js (lazy-loaded, it runs its own worker, so it's not in our Comlink worker), then the pure [src/lib/pdf/match.ts](src/lib/pdf/match.ts) `matchPages()` finds, for each page, the row whose chosen column values all appear in it as whole words (case, accents and punctuation ignored by `normalizeText()`). The longest match wins, a tie is reported as ambiguous. Unmatched pages continue the previous row's file, pages before the first match are set aside. Ambiguous pages, rows found in two separate places and text-less PDFs block the split; rows not found only produce a warning and no file (`notFound`, excluded from dedupe).
+- `texte`: [src/platform/pdfjs.ts](src/platform/pdfjs.ts) extracts each page's text with pdf.js (lazy-loaded, it runs its own worker, so it's not in our Comlink worker), then the pure [src/lib/pdf/match.ts](src/lib/pdf/match.ts) `matchPages()` finds, for each page, the row whose chosen column values all appear in it as whole words (case, accents and punctuation ignored by `normalizeText()`). The longest match wins, a tie is reported as ambiguous. Unmatched pages continue the previous row's file, pages before the first match are set aside. Ambiguous pages, rows found in two separate places and text-less PDFs block the split; rows not found only produce a warning and no file (`notFound`, excluded from dedupe).
+- `fixe`: ranges computed beforehand. The sources without Excel use it: `everyNPages()` (`rangesEvery()` in [ranges.ts](src/lib/pdf/ranges.ts)) and `byBookmarks()` (`rangesFromBookmarks()` in [src/lib/pdf/bookmarks.ts](src/lib/pdf/bookmarks.ts), bookmarks read by `extractBookmarks()` in [pdfjs.ts](src/platform/pdfjs.ts)) build fake rows (`nom`, `signet`) plus the ranges, then go through the same `buildSplitPlan()`. A bookmark covers its page up to the next kept bookmark; `maxLevel` keeps bookmarks down to that outline depth.
 
-The page is [src/features/pdf-split/](src/features/pdf-split/). `buildSplitPlan()` adds the builtin variables `n`, `pages` and `date` to each Excel row, unless a column already has that name (the column wins). It works without a page count, so names can be previewed before the PDF is loaded.
+pdf.js reads are started from event handlers (not effects, the linter forbids setState in effects) through the [useJob](src/features/pdf-split/useJob.ts) hook, which ignores results that arrive after a `reset()` (another PDF loaded). The current source and mode are mirrored in a ref because they can change while a PDF is still loading.
+
+The page is [src/features/pdf-split/](src/features/pdf-split/), with one template per source (the suggested one applies until the user edits it). `buildSplitPlan()` adds the builtin variables `n`, `pages` and `date` to each row, unless a column already has that name (the column wins). It works without a page count, so names can be previewed before the PDF is loaded.
 
 ### Excel ([src/lib/excel/read.ts](src/lib/excel/read.ts))
 
