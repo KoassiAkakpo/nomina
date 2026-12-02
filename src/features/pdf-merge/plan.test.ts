@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildMergePlan, defaultOutputName, movePage, pagesOf, resetPages, rotatePages, toggleDeleted, type SourceFile } from './plan'
+import { buildMergePlan, checkStamps, DEFAULT_STAMPS, defaultOutputName, movePage, pagesOf, resetPages, rotatePages, toggleDeleted, type SourceFile } from './plan'
 
 const a: SourceFile = { id: 'a', name: 'Contrat.pdf', pageCount: 3 }
 const b: SourceFile = { id: 'b', name: 'Annexe.pdf', pageCount: 2 }
@@ -61,5 +61,36 @@ describe('buildMergePlan', () => {
     expect(defaultOutputName([a, b])).toBe('Contrat - fusionné')
     expect(defaultOutputName([a])).toBe('Contrat - modifié')
     expect(defaultOutputName([])).toBe('')
+  })
+})
+
+describe('checkStamps', () => {
+  const date = new Date(2026, 0, 1)
+
+  it('ne produit rien quand aucun tampon n’est activé', () => {
+    expect(checkStamps(DEFAULT_STAMPS, date)).toEqual({ options: undefined, errors: {}, ok: true })
+  })
+
+  it('traduit les tampons activés', () => {
+    const settings = { ...DEFAULT_STAMPS, numbering: { ...DEFAULT_STAMPS.numbering, enabled: true } }
+    const { options, ok } = checkStamps(settings, date)
+    expect(ok).toBe(true)
+    expect(options).toMatchObject({ numbering: { template: 'Page {n} sur {total}' }, text: undefined, watermark: undefined })
+  })
+
+  it('signale les erreurs de chaque tampon', () => {
+    const { errors, ok, options } = checkStamps(
+      {
+        numbering: { ...DEFAULT_STAMPS.numbering, enabled: true, template: '{page}' },
+        text: { ...DEFAULT_STAMPS.text, enabled: true, size: 200 },
+        watermark: { ...DEFAULT_STAMPS.watermark, enabled: true, text: ' ' },
+      },
+      date,
+    )
+    expect(ok).toBe(false)
+    expect(options).toBeUndefined()
+    expect(errors.numbering).toMatch(/\{page\}/)
+    expect(errors.text).toMatch(/entre 6 et 72/)
+    expect(errors.watermark).toMatch(/vide/)
   })
 })

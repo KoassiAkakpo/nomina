@@ -75,6 +75,16 @@ Un onglet à part. On ajoute un ou plusieurs PDF (glisser-déposer ou clic, plus
 - Un fichier illisible ou protégé est signalé dans la liste sans bloquer les autres.
 - Nom proposé : « <premier fichier> - fusionné » (ou « - modifié » avec un seul fichier), modifiable. On télécharge un seul PDF.
 
+Numéros et tampons, ajoutés au moment d'enregistrer :
+
+- **Numéroter les pages** : texte du numéro au choix (`{n}`, `{n}/{total}`, `Page {n} sur {total}`…), position (coins ou centre, en haut ou en bas), taille, premier numéro, et option « pas de numéro sur la première page » pour une couverture.
+- **Texte sur chaque page** : par exemple `Copie du {date:JJ/MM/AAAA}` ou « Confidentiel », avec position et taille.
+- **Filigrane** : un texte en gris, en travers de chaque page (« COPIE » par défaut), plus ou moins marqué.
+- Les textes utilisent le moteur de modèles : variables `{n}`, `{total}`, `{date}`, et tous les filtres. Une erreur dans un modèle bloque l'enregistrement, avec un message clair.
+- L'aperçu montre le texte de chaque tampon sur la première page.
+- Les tampons suivent l'orientation visible de chaque page : sur une page pivotée, « en bas au centre » reste en bas au centre de ce qu'on voit.
+- Les caractères hors de l'alphabet latin (emoji, autres alphabets) sont remplacés par « ? », car les polices standard du PDF ne les couvrent pas.
+
 ### Renommage en masse de plusieurs fichiers ✅
 
 Renommer plusieurs fichiers d'un coup en les important ou en ajoutant un dossier contenant ces fichiers. Le modèle de nom doit proposer plusieurs patterns à suivre.
@@ -111,7 +121,8 @@ Règles :
 - ✅ **Découper selon les signets ou toutes les N pages** : fait, voir plus haut.
 - ✅ **Fusionner des PDF**, et réorganiser, faire pivoter ou supprimer des pages : fait, voir plus haut.
 - 💡 **Sélection de plusieurs pages** dans l'outil de fusion (Maj+clic), pour les déplacer ou les supprimer ensemble.
-- 📋 **Numéroter ou tamponner les pages** : numéro, date, filigrane « Copie ».
+- ✅ **Numéroter ou tamponner les pages** : fait, dans l'outil de fusion.
+- 💡 **Tampons avec d'autres alphabets** : intégrer une police complète (arabe, etc.) pour les textes hors de l'alphabet latin.
 
 ### Autour du renommage
 

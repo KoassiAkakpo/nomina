@@ -78,3 +78,47 @@ test('refuse un PDF illisible sans bloquer les autres', async ({ page }) => {
   await expect(page.getByRole('list', { name: 'Fichiers ajoutés' }).getByText('Ce fichier ne semble pas être un PDF valide.')).toBeVisible()
   await expect(page.getByRole('list', { name: 'Pages' }).getByRole('listitem')).toHaveCount(2)
 })
+
+test('numérote les pages et ajoute un texte et un filigrane', async ({ page }) => {
+  await page.goto('/')
+  await page.getByRole('tab', { name: 'Fusionner et organiser' }).click()
+  await page.getByLabel('Fichiers PDF').setInputFiles({ name: 'Rapport.pdf', mimeType: 'application/pdf', buffer: await makePdf(3, 300) })
+  await expect(page.getByRole('list', { name: 'Pages' }).getByRole('listitem')).toHaveCount(3)
+
+  const numbering = page.getByRole('group', { name: 'Numéroter les pages' })
+  await numbering.getByLabel('Numéroter les pages').check()
+  await numbering.getByRole('button', { name: '{n}/{total}', exact: true }).click()
+  await numbering.getByLabel('Pas de numéro sur la première page').check()
+  await expect(numbering.getByText('Sur la première page : rien')).toBeVisible()
+
+  const text = page.getByRole('group', { name: 'Ajouter un texte sur chaque page' })
+  await text.getByLabel('Ajouter un texte sur chaque page').check()
+  await text.getByLabel('Texte', { exact: true }).fill('{page}')
+  await expect(text.getByRole('alert')).toContainText('Variable inconnue : {page}')
+  await expect(page.getByRole('button', { name: 'Télécharger le PDF' })).toBeDisabled()
+  await text.getByLabel('Texte', { exact: true }).fill('Confidentiel')
+  await expect(text.getByText('Sur la première page : « Confidentiel »')).toBeVisible()
+
+  await page.getByRole('group', { name: 'Ajouter un filigrane' }).getByLabel('Ajouter un filigrane').check()
+
+  const downloadPromise = page.waitForEvent('download')
+  await page.getByRole('button', { name: 'Télécharger le PDF' }).click()
+  const data = new Uint8Array(await readFile(await (await downloadPromise).path()))
+  expect(await textsOf(data)).toEqual([
+    ['COPIE', 'Confidentiel'],
+    ['COPIE', '1/2', 'Confidentiel'],
+    ['COPIE', '2/2', 'Confidentiel'],
+  ])
+})
+
+/** Textes de chaque page, lus avec pdf.js. */
+async function textsOf(data: Uint8Array) {
+  const { getDocument } = await import('pdfjs-dist/legacy/build/pdf.mjs')
+  const doc = await getDocument({ data }).promise
+  const pages: string[][] = []
+  for (let p = 1; p <= doc.numPages; p++) {
+    const content = await (await doc.getPage(p)).getTextContent()
+    pages.push(content.items.flatMap((i) => ('str' in i && i.str.trim() ? [i.str] : [])))
+  }
+  return pages
+}

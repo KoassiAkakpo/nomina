@@ -89,6 +89,8 @@ The page holds the loaded files and a flat list of `PageItem` (`fileId`, source 
 
 Thumbnails come from `renderThumbnails()` in [pdfjs.ts](src/platform/pdfjs.ts) as blob URLs, one file at a time and abortable. The page revokes them when a file is removed and on unmount. The preview shows the user's rotation with a CSS transform; pdf.js already applies the page's own rotation. `FileDropZone` takes `multiple` + `onFiles` for multi-file input.
 
+Page numbers, a text stamp and a watermark are applied by `assemblePdf(..., { stamps })` after the pages are assembled ([src/lib/pdf/stamp.ts](src/lib/pdf/stamp.ts), pdf-lib, worker only). Everything that doesn't need pdf-lib is in [src/lib/pdf/stamp-layout.ts](src/lib/pdf/stamp-layout.ts) so the UI can import it: the stamp texts (`stampTexts()`, templates from the name engine with `n`, `total`, `date`), template checks, and the geometry. Positions are computed in the page as seen (after `/Rotate`, using the CropBox) and converted with `toPdf()`, so stamps stay upright on rotated pages. Standard fonts are WinAnsi only: unsupported characters become « ? ». [stamp.test.ts](src/lib/pdf/stamp.test.ts) reads the result back with `pdfjs-dist/legacy/build/pdf.mjs` in Node to check text and on-screen position; reuse that to test anything drawn into PDFs.
+
 ### Batch rename
 
 [src/features/batch-rename/plan.ts](src/features/batch-rename/plan.ts) builds the vars `nom` (after the search/replace option), `ext`, `n`, `date`, `datefichier`, sorts with a numeric-aware French collator, keeps the original extension and dedupes against `reserved` (names in the folder that aren't part of the batch).

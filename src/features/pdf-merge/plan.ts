@@ -1,4 +1,5 @@
 import type { PageSpec } from '@/lib/pdf/assemble'
+import { checkStampTemplate, type NumberingStamp, type StampOptions, type TextStamp } from '@/lib/pdf/stamp-layout'
 import { sanitizeBaseName, splitExtension } from '@/lib/template'
 
 export interface SourceFile {
@@ -79,4 +80,57 @@ export function buildMergePlan(files: SourceFile[], pages: PageItem[], name: str
 export function defaultOutputName(files: SourceFile[]): string {
   if (files.length === 0) return ''
   return `${splitExtension(files[0].name).base} - ${files.length > 1 ? 'fusionné' : 'modifié'}`
+}
+
+// ---------------------------------------------------------------------------
+// Numéros et tampons
+
+export interface StampSettings {
+  numbering: NumberingStamp & { enabled: boolean }
+  text: TextStamp & { enabled: boolean }
+  watermark: { enabled: boolean; text: string; opacity: number }
+}
+
+export const DEFAULT_STAMPS: StampSettings = {
+  numbering: { enabled: false, template: 'Page {n} sur {total}', position: 'bas-centre', size: 10, start: 1, skipFirst: false },
+  text: { enabled: false, template: 'Copie du {date:JJ/MM/AAAA}', position: 'haut-droite', size: 9 },
+  watermark: { enabled: false, text: 'COPIE', opacity: 0.2 },
+}
+
+export interface StampCheck {
+  /** Absent si aucun tampon n'est activé. */
+  options?: StampOptions
+  errors: { numbering?: string; text?: string; watermark?: string }
+  ok: boolean
+}
+
+function checkSize(size: number): string | undefined {
+  return Number.isFinite(size) && size >= 6 && size <= 72 ? undefined : 'La taille doit être comprise entre 6 et 72.'
+}
+
+/** Vérifie les réglages et les traduit en options pour `assemblePdf()`. */
+export function checkStamps(settings: StampSettings, date: Date): StampCheck {
+  const { numbering, text, watermark } = settings
+  const errors: StampCheck['errors'] = {}
+  if (numbering.enabled) {
+    errors.numbering =
+      checkStampTemplate(numbering.template) ??
+      checkSize(numbering.size) ??
+      (Number.isInteger(numbering.start) && numbering.start >= 0 ? undefined : 'Le premier numéro doit être un entier positif.')
+  }
+  if (text.enabled) errors.text = checkStampTemplate(text.template) ?? checkSize(text.size)
+  if (watermark.enabled && !watermark.text.trim()) errors.watermark = 'Le texte du filigrane est vide.'
+
+  const ok = !errors.numbering && !errors.text && !errors.watermark
+  const any = numbering.enabled || text.enabled || watermark.enabled
+  const options: StampOptions | undefined =
+    ok && any
+      ? {
+          date,
+          numbering: numbering.enabled ? numbering : undefined,
+          text: text.enabled ? text : undefined,
+          watermark: watermark.enabled ? { text: watermark.text, opacity: watermark.opacity } : undefined,
+        }
+      : undefined
+  return { options, errors, ok }
 }

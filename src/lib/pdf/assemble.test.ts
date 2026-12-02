@@ -46,7 +46,9 @@ describe('assemblePdf', () => {
   it('suit la progression', async () => {
     const a = await makePdf(2, 200)
     const seen: string[] = []
-    await assemblePdf([a], [{ source: 0, index: 0, rotation: 0 }, { source: 0, index: 1, rotation: 0 }], (d, t) => seen.push(`${d}/${t}`))
+    await assemblePdf([a], [{ source: 0, index: 0, rotation: 0 }, { source: 0, index: 1, rotation: 0 }], {
+      onProgress: (d, t) => seen.push(`${d}/${t}`),
+    })
     expect(seen).toEqual(['1/2', '2/2'])
   })
 })

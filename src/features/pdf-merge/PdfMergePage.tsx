@@ -12,10 +12,13 @@ import { describePdfError } from '@/lib/pdf/errors'
 import { splitExtension } from '@/lib/template'
 import { cn } from '@/lib/utils'
 import { downloadBlob } from '@/platform/download'
+import { stampTexts } from '@/lib/pdf/stamp-layout'
 import { renderThumbnails } from '@/platform/pdfjs'
 import { pdfWorker } from '@/workers/pdf'
 import {
   buildMergePlan,
+  checkStamps,
+  DEFAULT_STAMPS,
   defaultOutputName,
   movePage,
   pagesOf,
@@ -24,7 +27,9 @@ import {
   toggleDeleted,
   type PageItem,
   type SourceFile,
+  type StampSettings,
 } from './plan'
+import { StampFields } from './StampFields'
 
 type Entry =
   | { id: string; file: File; status: 'loading' }
@@ -41,6 +46,9 @@ export function PdfMergePage() {
   const [thumbs, setThumbs] = useState<Record<string, string>>({})
   const [name, setName] = useState<string>()
   const [saving, setSaving] = useState<Saving>({ status: 'idle' })
+  const [stamps, setStamps] = useState<StampSettings>(DEFAULT_STAMPS)
+  // Date des aperçus. Au moment d'enregistrer, on reprend la date du jour.
+  const [today] = useState(() => new Date())
 
   const nextId = useRef(0)
   // Rendu des miniatures en cours, par fichier, pour pouvoir l'arrêter quand on retire le fichier.
@@ -113,14 +121,26 @@ export function PdfMergePage() {
 
   const outputName = name ?? defaultOutputName(files)
   const plan = useMemo(() => buildMergePlan(files, pages, outputName), [files, pages, outputName])
+  const stampCheck = useMemo(() => checkStamps(stamps, today), [stamps, today])
+  // Texte de chaque tampon sur la première page ; chaîne vide si un tampon actif n'y écrit rien.
+  const stampPreview = useMemo(() => {
+    const options = stampCheck.options
+    if (!options) return {}
+    const first = stampTexts(Math.max(1, plan.specs.length), options)[0]
+    return {
+      numbering: options.numbering ? (first.numbering ?? '') : undefined,
+      text: options.text ? (first.text ?? '') : undefined,
+    }
+  }, [stampCheck, plan.specs.length])
 
   const save = async () => {
-    if (!plan.ready) return
+    if (!plan.ready || !stampCheck.ok) return
     setSaving({ status: 'running', done: 0, total: plan.specs.length })
     try {
       const pdf = await pdfWorker().assemble(
         ready.map((e) => e.bytes),
         plan.specs,
+        checkStamps(stamps, new Date()).options,
         proxy((done: number, total: number) => setSaving({ status: 'running', done, total })),
       )
       downloadBlob(pdf as Uint8Array<ArrayBuffer>, plan.fileName, 'application/pdf')
@@ -179,7 +199,11 @@ export function PdfMergePage() {
             <PageGrid pages={pages} thumbs={thumbs} fileNames={fileNames} showFile={files.length > 1} onChange={setPages} />
           </Step>
 
-          <Step n={3} title="Enregistrer">
+          <Step n={3} title="Numéros et tampons">
+            <StampFields value={stamps} onChange={setStamps} check={stampCheck} preview={stampPreview} />
+          </Step>
+
+          <Step n={4} title="Enregistrer">
             <div className="max-w-md space-y-2">
               <Label htmlFor="output-name">Nom du fichier</Label>
               <div className="flex items-center gap-2">
@@ -196,7 +220,7 @@ export function PdfMergePage() {
               {plural(plan.specs.length, 'page')}
               {plan.deletedCount > 0 && ` (${plan.deletedCount} ${plan.deletedCount > 1 ? 'pages supprimées' : 'page supprimée'})`}.
             </p>
-            <Button onClick={save} disabled={!plan.ready || saving.status === 'running' || entries.some((e) => e.status === 'loading')}>
+            <Button onClick={save} disabled={!plan.ready || !stampCheck.ok || saving.status === 'running' || entries.some((e) => e.status === 'loading')}>
               {saving.status === 'running' ? <Loader2 className="animate-spin" /> : <Download />}
               {saving.status === 'running' ? `Assemblage… ${saving.done}/${saving.total}` : 'Télécharger le PDF'}
             </Button>
