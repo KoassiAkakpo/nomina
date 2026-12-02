@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { defaultExcelTemplate, findRow, guessKeyColumn, indexRows } from './excel'
 import { buildRenamePlan, DEFAULT_OPTIONS, sortFiles, type SourceFile } from './plan'
 
 const day = (d: number) => new Date(2026, 10, d, 12).getTime()
@@ -61,5 +62,97 @@ describe('buildRenamePlan', () => {
     expect(plan(' ').templateError?.message).toMatch(/vide/)
     expect(plan('{nom').ready).toBe(false)
     expect(plan('{auteur}')).toMatchObject({ ready: false, unknownVariables: ['auteur'] })
+  })
+})
+
+describe('buildRenamePlan d’après un fichier Excel', () => {
+  const photos: SourceFile[] = [
+    { name: 'IMG_8921.jpg', lastModified: day(1) },
+    { name: 'IMG_8922.JPG', lastModified: day(2) },
+    { name: 'IMG_8923.jpg', lastModified: day(3) },
+    { name: 'notes.txt', lastModified: day(4) },
+  ]
+  const rows = [
+    { Fichier: 'img_8921.jpg', Nom: 'Ba', Prénom: 'Awa', 'Nouveau nom': 'Awa Ba' },
+    { Fichier: 'IMG_8922', Nom: 'Diop', Prénom: 'Moussa', 'Nouveau nom': 'Moussa Diop.jpg' },
+    { Fichier: 'IMG_8923.jpg', Nom: 'Ndiaye', Prénom: null, 'Nouveau nom': null },
+    { Fichier: 'IMG_9999.jpg', Nom: 'Sow', Prénom: 'Aminata', 'Nouveau nom': 'Aminata Sow' },
+  ]
+  const excelPlan = (template: string, data = rows, reserved?: string[]) =>
+    buildRenamePlan({
+      files: photos,
+      template,
+      options: { ...DEFAULT_OPTIONS, sort: 'ajout' },
+      reserved,
+      excel: { rows: data, keyColumn: 'Fichier' },
+    })
+
+  it('retrouve chaque fichier avec ou sans extension, sans tenir compte de la casse', () => {
+    const p = excelPlan('{Nouveau nom}')
+    expect(p.items.map((i) => i.newName)).toEqual(['Awa Ba.jpg', 'Moussa Diop.JPG', 'IMG_8923.jpg', 'notes.txt'])
+    // L'extension écrite dans l'Excel n'est pas doublée.
+    expect(p.items[2]).toMatchObject({ blank: true, unchanged: true })
+    expect(p.items[3]).toMatchObject({ notInExcel: true, unchanged: true })
+    expect(p.excel).toEqual({ unusedRows: [{ row: 4, name: 'IMG_9999.jpg' }], duplicates: [], matchedCount: 3 })
+    expect(p.ready).toBe(true)
+  })
+
+  it('construit le nom avec plusieurs colonnes, qui ont priorité sur les variables intégrées', () => {
+    const p = excelPlan('{n:01} {Nom|maj} {Prénom}')
+    expect(p.items.map((i) => i.newName).slice(0, 3)).toEqual(['01 BA Awa.jpg', '02 DIOP Moussa.JPG', '03 NDIAYE.jpg'])
+    expect(p.items[2].empty).toEqual(['Prénom'])
+  })
+
+  it('ne donne pas à un fichier le nom d’un fichier qui garde le sien', () => {
+    const p = excelPlan('{Nouveau nom}', [{ Fichier: 'IMG_8921.jpg', Nom: '', Prénom: '', 'Nouveau nom': 'notes' }])
+    expect(p.items[0].newName).toBe('notes.jpg')
+    const q = excelPlan('{Nouveau nom}', [{ Fichier: 'IMG_8921.jpg', Nom: '', Prénom: '', 'Nouveau nom': 'IMG_8922' }])
+    expect(q.items[0]).toMatchObject({ newName: 'IMG_8922 (2).jpg', deduped: true })
+  })
+
+  it('bloque quand un nom figure sur plusieurs lignes', () => {
+    const p = excelPlan('{Nouveau nom}', [...rows, { Fichier: 'IMG_8921.JPG', Nom: 'X', Prénom: 'Y', 'Nouveau nom': 'Autre' }])
+    expect(p.ready).toBe(false)
+    expect(p.excel?.duplicates).toEqual([{ name: 'img_8921.jpg', rows: [1, 5] }])
+    expect(p.items[0].notInExcel).toBe(true)
+  })
+
+  it('bloque quand aucun fichier n’est trouvé', () => {
+    expect(excelPlan('{Nouveau nom}', [{ Fichier: 'autre.pdf', Nom: '', Prénom: '', 'Nouveau nom': 'x' }]).ready).toBe(false)
+  })
+})
+
+describe('excel', () => {
+  const rows = [
+    { Nom: 'Ba', Ancien: 'IMG_1.jpg', 'Nouveau nom': 'A' },
+    { Nom: 'Diop', Ancien: 'IMG_2.jpg', 'Nouveau nom': 'B' },
+  ]
+
+  it('devine la colonne des noms actuels et propose un modèle', () => {
+    const key = guessKeyColumn(['Nom', 'Ancien', 'Nouveau nom'], rows, ['IMG_1.jpg', 'IMG_2.jpg'])
+    expect(key).toBe('Ancien')
+    expect(defaultExcelTemplate(['Nom', 'Ancien', 'Nouveau nom'], key)).toBe('{Nouveau nom}')
+    expect(defaultExcelTemplate(['Ancien', 'Titre'], 'Ancien')).toBe('{Titre}')
+  })
+
+  it('retrouve une ligne par le nom complet puis sans l’extension', () => {
+    const index = indexRows({ rows: [{ F: 'rapport' }, { F: 'Rapport.pdf' }], keyColumn: 'F' })
+    expect(findRow(index, 'rapport.PDF')).toBe(1)
+    expect(findRow(index, 'rapport.docx')).toBe(0)
+    expect(findRow(index, 'autre.pdf')).toBeUndefined()
+  })
+})
+
+describe('fichier visé par deux lignes', () => {
+  it('bloque quand une ligne a le nom complet et une autre le nom sans extension', () => {
+    const p = buildRenamePlan({
+      files: [{ name: 'a.jpg', lastModified: 0 }],
+      template: '{Nouveau}',
+      options: DEFAULT_OPTIONS,
+      excel: { rows: [{ Ancien: 'a.jpg', Nouveau: 'Un' }, { Ancien: 'A', Nouveau: 'Deux' }], keyColumn: 'Ancien' },
+    })
+    expect(p.ready).toBe(false)
+    expect(p.excel?.duplicates).toEqual([{ name: 'a.jpg', rows: [1, 2] }])
+    expect(p.items[0]).toMatchObject({ unchanged: true, notInExcel: false })
   })
 })

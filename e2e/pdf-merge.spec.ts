@@ -60,7 +60,14 @@ test('glisser-déposer une page et retirer un fichier', async ({ page }) => {
   const pages = page.getByRole('list', { name: 'Pages' }).getByRole('listitem')
   await expect(pages).toHaveCount(4)
 
-  await pages.nth(2).dragTo(pages.nth(0))
+  // On attend les miniatures : un glisser commencé pendant leur arrivée peut être abandonné par le navigateur.
+  await expect(page.getByRole('list', { name: 'Pages' }).locator('img')).toHaveCount(4)
+  // Un vrai geste, en plusieurs étapes : un saut direct vers la cible rend le glisser-déposer HTML5 instable sous charge.
+  await pages.nth(2).hover()
+  await page.mouse.down()
+  const target = (await pages.nth(0).boundingBox())!
+  await page.mouse.move(target.x + target.width / 2, target.y + target.height / 3, { steps: 10 })
+  await page.mouse.up()
   await expect(pages.first()).toHaveAccessibleName('Position 1 : A, page 3')
 
   await page.getByRole('button', { name: 'Retirer B.pdf' }).click()

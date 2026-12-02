@@ -1,12 +1,15 @@
 import {
   dedupeFileNames,
+  normalizeKey,
   parseTemplate,
   renderTemplate,
   sanitizeBaseName,
   splitExtension,
   TemplateSyntaxError,
+  type TemplateVars,
   type Token,
 } from '@/lib/template'
+import { indexRows, matchingRows, type ExcelIndex, type ExcelSource } from './excel'
 
 export interface SourceFile {
   name: string
@@ -52,6 +55,10 @@ export interface RenameItem {
   empty: string[]
   deduped: boolean
   unchanged: boolean
+  /** Mode Excel : le nom actuel n'est sur aucune ligne, le fichier garde son nom. */
+  notInExcel?: boolean
+  /** Mode Excel : le modèle ne donne rien pour cette ligne (case vide), le fichier garde son nom. */
+  blank?: boolean
 }
 
 export interface RenamePlan {
@@ -60,6 +67,8 @@ export interface RenamePlan {
   templateError?: { message: string; position?: number }
   unknownVariables: string[]
   changedCount: number
+  /** Mode Excel : lignes sans fichier, et noms présents sur plusieurs lignes (qui bloquent). */
+  excel?: { unusedRows: { row: number; name: string }[]; duplicates: ExcelIndex['duplicates']; matchedCount: number }
   ready: boolean
 }
 
@@ -69,6 +78,8 @@ export interface RenamePlanInput {
   options: RenameOptions
   /** Noms déjà pris dans le dossier par des fichiers hors du lot. */
   reserved?: string[]
+  /** Renommer d'après un fichier Excel : chaque fichier prend les colonnes de sa ligne. */
+  excel?: ExcelSource
   now?: Date
 }
 
@@ -81,7 +92,7 @@ export function sortFiles(files: SourceFile[], sort: SortOrder): number[] {
   return indices
 }
 
-export function buildRenamePlan({ files, template, options, reserved = [], now = new Date() }: RenamePlanInput): RenamePlan {
+export function buildRenamePlan({ files, template, options, reserved = [], excel, now = new Date() }: RenamePlanInput): RenamePlan {
   let tokens: Token[] | undefined
   let templateError: RenamePlan['templateError']
   if (!template.trim()) {
@@ -97,44 +108,121 @@ export function buildRenamePlan({ files, template, options, reserved = [], now =
 
   const order = sortFiles(files, options.sort)
   const unknown = new Set<string>()
+  const index = excel && indexRows(excel)
+  const usedRows = new Set<number>()
+  // Fichiers visés par deux lignes (« rapport.pdf » et « rapport ») : ils bloquent comme des doublons.
+  const conflicts: ExcelIndex['duplicates'] = []
 
-  const rendered = order.map((index, position) => {
-    const file = files[index]
+  const rendered = order.map((fileIndex, position): Rendered => {
+    const file = files[fileIndex]
     const { base, ext } = splitExtension(file.name)
     const finalExt = options.lowercaseExt ? ext.toLowerCase() : ext
-    if (!tokens) return { index, wanted: file.name, empty: [] as string[] }
+    const keep = (flags: { notInExcel?: boolean; blank?: boolean } = {}): Rendered => ({
+      index: fileIndex,
+      wanted: file.name,
+      empty: [],
+      keep: true,
+      ...flags,
+    })
+    if (!tokens) return keep()
+
     const nom = options.search ? base.replaceAll(options.search, options.replace) : base
-    const { output, missing, empty } = renderTemplate(tokens, {
+    const builtins: TemplateVars = {
       nom,
       ext: finalExt.slice(1),
       n: options.start + position,
       date: now,
       datefichier: new Date(file.lastModified),
-    })
+    }
+    let vars = builtins
+    if (excel && index) {
+      const rows = matchingRows(index, file.name)
+      rows.forEach((r) => usedRows.add(r))
+      if (rows.length > 1) conflicts.push({ name: file.name, rows: rows.map((r) => r + 1).sort((a, b) => a - b) })
+      if (rows.length !== 1) return keep({ notInExcel: rows.length === 0 })
+      const row = rows[0]
+      vars = withColumns(builtins, excel.rows[row])
+    }
+
+    const { output, missing, empty } = renderTemplate(tokens, vars)
     missing.forEach((m) => unknown.add(m))
-    return { index, wanted: sanitizeBaseName(output) + finalExt, empty }
+    // En mode Excel, une case vide ne doit pas donner « sans-nom » : le fichier garde son nom.
+    const cleaned = stripExtension(output, ext)
+    if (excel && !cleaned.trim()) return keep({ blank: true })
+    return { index: fileIndex, wanted: sanitizeBaseName(cleaned) + finalExt, empty, keep: false }
   })
 
-  const finalNames = tokens ? dedupeFileNames(rendered.map((r) => r.wanted), reserved) : rendered.map((r) => r.wanted)
-  const items = rendered.map((r, i) => {
+  // Les fichiers qui gardent leur nom le réservent : aucun autre ne peut le prendre.
+  const kept = rendered.filter((r) => r.keep).map((r) => r.wanted)
+  const toRename = rendered.filter((r) => !r.keep)
+  const deduped = tokens ? dedupeFileNames(toRename.map((r) => r.wanted), [...reserved, ...kept]) : toRename.map((r) => r.wanted)
+  let next = 0
+  const items: RenameItem[] = rendered.map((r) => {
     const oldName = files[r.index].name
+    const newName = r.keep ? r.wanted : deduped[next++]
     return {
       index: r.index,
       oldName,
-      newName: finalNames[i],
+      newName,
       empty: r.empty,
-      deduped: finalNames[i] !== r.wanted,
-      unchanged: finalNames[i] === oldName,
+      deduped: newName !== r.wanted,
+      unchanged: newName === oldName,
+      notInExcel: r.notInExcel,
+      blank: r.blank,
     }
   })
 
   const unknownVariables = [...unknown]
   const changedCount = items.filter((i) => !i.unchanged).length
+  const excelSummary =
+    excel && index
+      ? {
+          unusedRows: excel.rows.flatMap((row, i) => {
+            const name = String(row[excel.keyColumn] ?? '').trim()
+            return name && !usedRows.has(i) && !index.duplicates.some((d) => d.rows.includes(i + 1))
+              ? [{ row: i + 1, name }]
+              : []
+          }),
+          duplicates: [...index.duplicates, ...conflicts],
+          matchedCount: items.filter((i) => !i.notInExcel).length,
+        }
+      : undefined
   return {
     items,
     templateError,
     unknownVariables,
     changedCount,
-    ready: !templateError && unknownVariables.length === 0 && items.length > 0,
+    excel: excelSummary,
+    ready:
+      !templateError &&
+      unknownVariables.length === 0 &&
+      items.length > 0 &&
+      (!excelSummary || (excelSummary.duplicates.length === 0 && excelSummary.matchedCount > 0)),
   }
+}
+
+interface Rendered {
+  index: number
+  wanted: string
+  empty: string[]
+  /** Le fichier garde son nom (absent de l'Excel, nouveau nom vide, ou modèle invalide). */
+  keep: boolean
+  notInExcel?: boolean
+  blank?: boolean
+}
+
+/** Ajoute les colonnes de la ligne Excel. Une colonne du même nom qu'une variable intégrée a la priorité. */
+function withColumns(builtins: TemplateVars, row: Record<string, unknown>): TemplateVars {
+  const columns = new Set(Object.keys(row).map(normalizeKey))
+  const vars: TemplateVars = { ...(row as TemplateVars) }
+  for (const [key, value] of Object.entries(builtins)) {
+    if (!columns.has(normalizeKey(key))) vars[key] = value
+  }
+  return vars
+}
+
+/** Retire l'extension d'origine si le nouveau nom la contient déjà (« Awa.jpg » dans l'Excel). */
+function stripExtension(output: string, ext: string): string {
+  const trimmed = output.trim()
+  return ext && trimmed.toLowerCase().endsWith(ext.toLowerCase()) ? trimmed.slice(0, -ext.length) : output
 }

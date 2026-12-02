@@ -2,6 +2,7 @@ import { proxy } from 'comlink'
 import { AlertTriangle, Download, FileSpreadsheet, FileText, Loader2 } from 'lucide-react'
 import { useMemo, useRef, useState } from 'react'
 import { FileDropZone } from '@/components/FileDropZone'
+import { SheetSelect } from '@/components/SheetSelect'
 import { Step } from '@/components/Step'
 import { TemplateField, type TemplateVariable } from '@/components/TemplateField'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
@@ -95,25 +96,28 @@ export function PdfSplitPage() {
     if (src === 'signets' && (force || outline.needed)) outline.start(() => extractBookmarks(target.bytes))
   }
 
-  // Le choix courant, lu à la fin du chargement d'un PDF : il a pu changer pendant le chargement.
-  const choice = useRef<{ source: Source; mode: Mode }>({ source, mode })
+  // Le PDF chargé et le choix courant, toujours à jour. Les états React ne le sont qu'au rendu suivant :
+  // un clic juste après la fin du chargement verrait encore « pas de PDF » et ne lancerait rien,
+  // et la fin du chargement ne verrait pas un mode choisi pendant ce temps.
+  const latest = useRef<{ source: Source; mode: Mode; pdf: LoadedPdf | null }>({ source, mode, pdf: null })
 
   const chooseSource = (value: Source) => {
-    choice.current.source = value
+    latest.current.source = value
     setSource(value)
     setGeneration({ status: 'idle' })
-    if (pdf) analyse(pdf, value, mode)
+    if (latest.current.pdf) analyse(latest.current.pdf, value, latest.current.mode)
   }
 
   const chooseMode = (value: Mode) => {
-    choice.current.mode = value
+    latest.current.mode = value
     setMode(value)
-    if (pdf) analyse(pdf, source, value)
+    if (latest.current.pdf) analyse(latest.current.pdf, latest.current.source, value)
   }
 
   const loadPdf = async (file: File) => {
     setPdfFile(file)
     setPdf(null)
+    latest.current.pdf = null
     setPdfError(undefined)
     texts.reset()
     outline.reset()
@@ -124,7 +128,8 @@ export function PdfSplitPage() {
       const pageCount = await pdfWorker().getPageCount(bytes)
       const loaded = { file, bytes, pageCount }
       setPdf(loaded)
-      analyse(loaded, choice.current.source, choice.current.mode, true)
+      latest.current.pdf = loaded
+      analyse(loaded, latest.current.source, latest.current.mode, true)
     } catch (e) {
       setPdfError(describePdfError(e))
     }
@@ -243,23 +248,7 @@ export function PdfSplitPage() {
                 error={workbookError}
                 onFile={loadWorkbook}
               />
-              {workbook && workbook.sheets.length > 1 && (
-                <div className="flex items-center gap-2 text-sm">
-                  <Label htmlFor="sheet-select">Feuille</Label>
-                  <select
-                    id="sheet-select"
-                    value={sheetIndex}
-                    onChange={(e) => selectSheet(workbook.sheets, Number(e.target.value))}
-                    className="h-8 rounded-md border border-input bg-transparent px-2"
-                  >
-                    {workbook.sheets.map((s, i) => (
-                      <option key={s.name} value={i}>
-                        {s.name} ({plural(s.rows.length, 'ligne')})
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              )}
+              {workbook && <SheetSelect sheets={workbook.sheets} value={sheetIndex} onChange={(i) => selectSheet(workbook.sheets, i)} />}
             </div>
           )}
           {source === 'pages' && (

@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
 import { unzipSync } from 'fflate'
 import { readFile } from 'node:fs/promises'
+import { utils, write } from 'xlsx'
 
 declare global {
   interface Window {
@@ -9,6 +10,16 @@ declare global {
 }
 
 const file = (name: string, content: string) => ({ name, mimeType: 'application/octet-stream', buffer: Buffer.from(content) })
+
+function xlsx(rows: unknown[][]) {
+  const wb = utils.book_new()
+  utils.book_append_sheet(wb, utils.aoa_to_sheet(rows), 'Photos')
+  return {
+    name: 'photos.xlsx',
+    mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    buffer: Buffer.from(write(wb, { type: 'buffer', bookType: 'xlsx' })),
+  }
+}
 
 async function openTool(page: Page) {
   await page.goto('/')
@@ -105,4 +116,58 @@ test.describe('renommage sur place (File System Access API)', () => {
     await expect(page.getByText('Renommage annulé')).toBeVisible()
     expect(await listOpfs(page)).toEqual({ 'IMG_1.txt': 'un', 'IMG_2.txt': 'deux', 'Photo 002.txt': '(dossier)', '.DS_Store': 'mac' })
   })
+})
+
+test('renomme d’après un fichier Excel', async ({ page }) => {
+  await openTool(page)
+  await page.getByLabel('Ajouter des fichiers').setInputFiles([
+    file('IMG_8921.jpg', 'a'),
+    file('IMG_8922.JPG', 'b'),
+    file('IMG_8923.jpg', 'c'),
+    file('notes.txt', 'd'),
+  ])
+  await page.getByLabel('D’après un fichier Excel').check()
+  await expect(page.getByRole('region', { name: 'Aperçu' })).toHaveCount(0)
+
+  await page.getByLabel('Fichier Excel', { exact: true }).setInputFiles(
+    xlsx([
+      ['Nom', 'Prénom', 'Photo', 'Nouveau nom'],
+      ['Ba', 'Awa', 'IMG_8921', 'Awa Ba'],
+      ['Diop', 'Moussa', 'img_8922.jpg', 'Moussa Diop'],
+      ['Ndiaye', 'Fatou', 'IMG_8923.jpg', ''],
+      ['Sow', 'Aminata', 'IMG_9999.jpg', 'Aminata Sow'],
+    ]),
+  )
+  // La colonne « Photo » est devinée : c'est elle qui retrouve le plus de fichiers.
+  await expect(page.getByLabel('Colonne qui contient le nom actuel')).toHaveValue('Photo')
+  await expect(page.getByLabel('Modèle de nom')).toHaveValue('{Nouveau nom}')
+  await expect(page.getByRole('row', { name: /IMG_8922\.JPG.*Moussa Diop\.JPG/ })).toBeVisible()
+  await expect(page.getByRole('row', { name: /IMG_8923\.jpg.*Nouveau nom vide/ })).toBeVisible()
+  await expect(page.getByRole('row', { name: /notes\.txt.*Absent de l’Excel/ })).toBeVisible()
+  await expect(page.getByText('1 fichier absent de l’Excel : il garde son nom.')).toBeVisible()
+  await expect(page.getByText('Une ligne de l’Excel ne correspond à aucun fichier : « IMG_9999.jpg » (ligne 4).')).toBeVisible()
+
+  // Le nom peut aussi se construire avec plusieurs colonnes.
+  await page.getByLabel('Modèle de nom').fill('{n:01} {Nom|maj} {Prénom}')
+  await expect(page.getByRole('row', { name: /IMG_8923\.jpg.*03 NDIAYE Fatou\.jpg/ })).toBeVisible()
+
+  const downloadPromise = page.waitForEvent('download')
+  await page.getByRole('button', { name: 'Télécharger le ZIP (4 fichiers)' }).click()
+  const files = unzipSync(new Uint8Array(await readFile(await (await downloadPromise).path())))
+  expect(Object.keys(files).sort()).toEqual(['01 BA Awa.jpg', '02 DIOP Moussa.JPG', '03 NDIAYE Fatou.jpg', 'notes.txt'])
+})
+
+test('bloque quand un fichier figure sur plusieurs lignes de l’Excel', async ({ page }) => {
+  await openTool(page)
+  await page.getByLabel('Ajouter des fichiers').setInputFiles([file('a.jpg', 'a')])
+  await page.getByLabel('D’après un fichier Excel').check()
+  await page.getByLabel('Fichier Excel', { exact: true }).setInputFiles(
+    xlsx([
+      ['Ancien', 'Nouveau'],
+      ['a.jpg', 'Un'],
+      ['A', 'Deux'],
+    ]),
+  )
+  await expect(page.getByText('« a.jpg » : lignes 1, 2')).toBeVisible()
+  await expect(page.getByRole('button', { name: /Télécharger le ZIP/ })).toBeDisabled()
 })

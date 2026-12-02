@@ -22,7 +22,7 @@ npx vitest run -t "dédoublonne"              # tests whose name matches
 npm run test:e2e     # playwright: builds, starts preview, runs e2e/ (Chromium)
 ```
 
-First e2e run on a new machine: `npx playwright install chromium`.
+First e2e run on a new machine: `npx playwright install chromium`. To shake out timing bugs, run the suite several times under load: `npx playwright test --repeat-each=3`.
 
 ## Stack
 
@@ -75,7 +75,7 @@ The tool has three sources: one file per Excel row, every N pages, or one file p
 - `texte`: [src/platform/pdfjs.ts](src/platform/pdfjs.ts) extracts each page's text with pdf.js (lazy-loaded, it runs its own worker, so it's not in our Comlink worker), then the pure [src/lib/pdf/match.ts](src/lib/pdf/match.ts) `matchPages()` finds, for each page, the row whose chosen column values all appear in it as whole words (case, accents and punctuation ignored by `normalizeText()`). The longest match wins, a tie is reported as ambiguous. Unmatched pages continue the previous row's file, pages before the first match are set aside. Ambiguous pages, rows found in two separate places and text-less PDFs block the split; rows not found only produce a warning and no file (`notFound`, excluded from dedupe).
 - `fixe`: ranges computed beforehand. The sources without Excel use it: `everyNPages()` (`rangesEvery()` in [ranges.ts](src/lib/pdf/ranges.ts)) and `byBookmarks()` (`rangesFromBookmarks()` in [src/lib/pdf/bookmarks.ts](src/lib/pdf/bookmarks.ts), bookmarks read by `extractBookmarks()` in [pdfjs.ts](src/platform/pdfjs.ts)) build fake rows (`nom`, `signet`) plus the ranges, then go through the same `buildSplitPlan()`. A bookmark covers its page up to the next kept bookmark; `maxLevel` keeps bookmarks down to that outline depth.
 
-pdf.js reads are started from event handlers (not effects, the linter forbids setState in effects) through the [useJob](src/features/pdf-split/useJob.ts) hook, which ignores results that arrive after a `reset()` (another PDF loaded). The current source and mode are mirrored in a ref because they can change while a PDF is still loading.
+pdf.js reads are started from event handlers (not effects, the linter forbids setState in effects) through the [useJob](src/features/pdf-split/useJob.ts) hook, which ignores results that arrive after a `reset()` (another PDF loaded). The loaded PDF, source and mode are mirrored in a `latest` ref: a click right after a load can run with the previous render's closure (no PDF yet), and the end of a load must see a mode picked meanwhile. Both races were real, caught by e2e runs under load.
 
 The page is [src/features/pdf-split/](src/features/pdf-split/), with one template per source (the suggested one applies until the user edits it). `buildSplitPlan()` adds the builtin variables `n`, `pages` and `date` to each row, unless a column already has that name (the column wins). It works without a page count, so names can be previewed before the PDF is loaded.
 
@@ -86,6 +86,8 @@ The page is [src/features/pdf-split/](src/features/pdf-split/), with one templat
 ### Merge and organize ([src/features/pdf-merge/](src/features/pdf-merge/))
 
 The page holds the loaded files and a flat list of `PageItem` (`fileId`, source `index`, extra `rotation`, `deleted`). [plan.ts](src/features/pdf-merge/plan.ts) has the pure operations (`movePage`, `rotatePages`, `toggleDeleted`, `resetPages`) and `buildMergePlan()`, which turns the kept pages into `PageSpec`s for [src/lib/pdf/assemble.ts](src/lib/pdf/assemble.ts). `assemblePdf()` runs in the worker (`pdfWorker().assemble()`): it loads each source once, copies the used pages in one `copyPages` call per source, and adds the extra rotation to the page's own `/Rotate`. Deleted pages stay in the list (struck through) so they can be restored.
+
+Drag and drop carries the page id in `dataTransfer` (not only in React state). The page-number placeholder stays mounted under the thumbnail: removing the mousedown target when a thumbnail arrives aborts an HTML5 drag in Chromium.
 
 Thumbnails come from `renderThumbnails()` in [pdfjs.ts](src/platform/pdfjs.ts) as blob URLs, one file at a time and abortable. The page revokes them when a file is removed and on unmount. The preview shows the user's rotation with a CSS transform; pdf.js already applies the page's own rotation. `FileDropZone` takes `multiple` + `onFiles` for multi-file input.
 
@@ -99,6 +101,8 @@ Two output modes:
 
 - **In place** (Chromium only, `supportsDirectoryAccess()`): [src/platform/fs-access.ts](src/platform/fs-access.ts) lists the folder (top level only, hidden/system files go to `reserved`) and provides a `RenameTarget`. It uses `FileSystemFileHandle.move()` and falls back to copy-then-delete. It refuses to overwrite an existing entry, because `move()` would do it silently.
 - **ZIP**: imported files are zipped with `zipLazy()`, which reads one file at a time so big photo batches don't sit twice in memory.
+
+Naming from Excel: [excel.ts](src/features/batch-rename/excel.ts) indexes the rows by a key column (`indexRows()`, case-insensitive) and finds each file by its full name, then its name without extension (`matchingRows()`). `buildRenamePlan({ excel })` then renders the template with the row's columns on top of the builtins (a column wins, like in PDF split). Files with no row or a blank result keep their name and are passed as reserved to the dedupe; a file matched by two rows, or a key on two rows, goes into `excel.duplicates` and blocks. Row numbers shown to users are data rows (header excluded), in every tool.
 
 [src/lib/rename/apply.ts](src/lib/rename/apply.ts) is the in-place engine, written against the tiny `RenameTarget` interface so it's unit-tested with an in-memory fake. It renames in two passes through hidden temp names (`.renommage-<id>-<i>`), which makes swaps, chains and case-only changes safe. On failure it rolls back and throws a `RenameError` (with `rolledBack` and the `stranded` files if the rollback failed too). Undo is just `applyRenames` with the ops reversed. Never rename in place without going through it.
 

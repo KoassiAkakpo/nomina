@@ -103,6 +103,16 @@ Le nom :
 - Options : ordre de numérotation (nom, date de modification ou ordre d'ajout), premier numéro, « remplacer tel texte par tel texte » dans `{nom}`, extension en minuscules.
 - L'aperçu montre l'ancien et le nouveau nom de chaque fichier, avec les fichiers inchangés et les doublons renommés.
 
+Renommer d'après un fichier Excel (à l'étape « Le nouveau nom », option « D'après un fichier Excel ») :
+
+- Une ligne par fichier : une colonne avec le nom actuel, avec ou sans l'extension, sans tenir compte des majuscules. La colonne est devinée (celle qui retrouve le plus de fichiers) et peut être changée.
+- Le nouveau nom est un modèle qui utilise les colonnes de la ligne : `{Nouveau nom}` pour le cas simple « ancien nom ; nouveau nom » (proposé d'office si une colonne s'appelle ainsi), ou `{n:01} {Nom|maj} {Prénom}` pour le construire. Les variables `{nom}`, `{n}`, `{date}`… restent disponibles, mais une colonne du même nom a la priorité.
+- Si le nouveau nom contient déjà l'extension (« Awa Ba.jpg »), elle n'est pas doublée.
+- Les fichiers absents de l'Excel, ou dont le nouveau nom est vide, gardent leur nom. Aucun autre fichier ne peut le leur prendre.
+- Les lignes de l'Excel sans fichier sont listées dans l'aperçu.
+- Un fichier visé par plusieurs lignes (le même nom deux fois, ou « rapport.pdf » et « rapport ») bloque le renommage.
+- Ça marche dans les deux modes : directement dans un dossier, ou en ZIP.
+
 Règles :
 
 - Le tri par nom tient compte des nombres : IMG_10 passe avant IMG_8921.
@@ -126,7 +136,7 @@ Règles :
 
 ### Autour du renommage
 
-- 📋 **Renommer à partir d'un fichier Excel** : une colonne avec l'ancien nom, une colonne avec le nouveau.
+- ✅ **Renommer à partir d'un fichier Excel** : fait, dans l'outil de renommage.
 - 📋 **Ranger dans des dossiers selon un modèle**, par exemple `{date:AAAA}/{date:MM}/` ou une colonne Excel.
 - 🚧 **Historique et annulation** : le journal CSV et l'annulation juste après le renommage sont faits. Reste à pouvoir annuler plus tard, à partir d'un journal CSV réimporté.
 - 📋 **Détecter les doublons** : même contenu, noms différents.

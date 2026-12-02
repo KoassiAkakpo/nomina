@@ -27,7 +27,9 @@ export function RenameTable({ items }: { items: RenameItem[] }) {
               </TableCell>
               <TableCell className={cn('font-mono text-xs', item.unchanged && 'text-muted-foreground')}>{item.newName}</TableCell>
               <TableCell className="space-x-1 whitespace-normal">
-                {item.unchanged && <Badge variant="outline">Inchangé</Badge>}
+                {item.notInExcel && <Badge variant="outline">Absent de l’Excel</Badge>}
+                {item.blank && <Badge variant="outline" className="border-amber-400 text-amber-700">Nouveau nom vide</Badge>}
+                {item.unchanged && !item.notInExcel && !item.blank && <Badge variant="outline">Inchangé</Badge>}
                 {item.deduped && <Badge variant="secondary">Doublon renommé</Badge>}
                 {item.empty.length > 0 && (
                   <Badge variant="outline" className="border-amber-400 text-amber-700">

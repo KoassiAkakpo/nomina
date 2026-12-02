@@ -1,11 +1,14 @@
-import { CheckCircle2, Download, FileDown, FolderOpen, FolderUp, Loader2, PenLine, Trash2, Undo2, Upload } from 'lucide-react'
+import { AlertTriangle, CheckCircle2, Download, FileDown, FileSpreadsheet, FolderOpen, FolderUp, Loader2, PenLine, Trash2, Undo2, Upload } from 'lucide-react'
 import { useMemo, useState, type DragEvent, type ReactNode } from 'react'
+import { FileDropZone } from '@/components/FileDropZone'
+import { SheetSelect } from '@/components/SheetSelect'
 import { Step } from '@/components/Step'
 import { TemplateField } from '@/components/TemplateField'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import type { Sheet } from '@/lib/excel/read'
 import { plural } from '@/lib/format'
 import { applyRenames, RenameError, renameLogCsv, type RenameOp } from '@/lib/rename/apply'
 import { isIgnoredFile } from '@/lib/template'
@@ -14,6 +17,7 @@ import { zipLazy } from '@/lib/zip'
 import { downloadBlob } from '@/platform/download'
 import { directoryTarget, listDirectory, pickDirectory, supportsDirectoryAccess, type DirectoryListing } from '@/platform/fs-access'
 import { BUILTIN_VARIABLES, buildRenamePlan, DEFAULT_OPTIONS, PRESETS, type RenameOptions, type SortOrder } from './plan'
+import { defaultExcelTemplate, guessKeyColumn } from './excel'
 import { RenameTable } from './RenameTable'
 
 type Source = { kind: 'directory'; listing: DirectoryListing } | { kind: 'files'; files: File[] }
@@ -30,6 +34,17 @@ const NO_NAMES: string[] = []
 
 const SORT_LABELS: Record<SortOrder, string> = { nom: 'Nom', date: 'Date de modification', ajout: 'Ordre d’ajout' }
 
+/** Comment on choisit les nouveaux noms : un modèle commun, ou une ligne d'Excel par fichier. */
+type Naming = 'modele' | 'excel'
+
+interface LoadedWorkbook {
+  file: File
+  sheets: Sheet[]
+}
+
+/** Lignes de l'Excel listées dans l'aperçu avant de résumer par « et N autres ». */
+const LIST_LIMIT = 5
+
 export function BatchRenamePage() {
   const canUseDirectory = supportsDirectoryAccess()
   const [source, setSource] = useState<Source | null>(null)
@@ -38,9 +53,28 @@ export function BatchRenamePage() {
   const [run, setRun] = useState<Run>({ status: 'idle' })
   const [dragging, setDragging] = useState(false)
 
+  const [naming, setNaming] = useState<Naming>('modele')
+  const [workbook, setWorkbook] = useState<LoadedWorkbook | null>(null)
+  const [workbookError, setWorkbookError] = useState<string>()
+  const [sheetIndex, setSheetIndex] = useState(0)
+  const [keyColumn, setKeyColumn] = useState<string>()
+  const [excelTemplate, setExcelTemplate] = useState('')
+  const [excelTemplateTouched, setExcelTemplateTouched] = useState(false)
+
   const files = source?.kind === 'directory' ? source.listing.files : (source?.files ?? NO_FILES)
   const reserved = source?.kind === 'directory' ? source.listing.reserved : NO_NAMES
-  const plan = useMemo(() => buildRenamePlan({ files, template, options, reserved }), [files, template, options, reserved])
+  const sheet = workbook?.sheets[sheetIndex]
+  const excel = useMemo(
+    () => (naming === 'excel' && sheet && keyColumn ? { rows: sheet.rows, keyColumn } : undefined),
+    [naming, sheet, keyColumn],
+  )
+  const activeTemplate = naming === 'excel' ? excelTemplate : template
+  const plan = useMemo(
+    () => buildRenamePlan({ files, template: activeTemplate, options, reserved, excel }),
+    [files, activeTemplate, options, reserved, excel],
+  )
+  // En mode Excel, l'aperçu attend le fichier Excel.
+  const showPlan = naming === 'modele' || Boolean(excel)
   const busy = run.status === 'running'
 
   const setOption = <K extends keyof RenameOptions>(key: K, value: RenameOptions[K]) => setOptions((o) => ({ ...o, [key]: value }))
@@ -67,6 +101,32 @@ export function BatchRenamePage() {
     e.preventDefault()
     setDragging(false)
     addFiles(e.dataTransfer.files)
+  }
+
+  const selectSheet = (sheets: Sheet[], index: number) => {
+    const chosen = sheets[index]
+    setSheetIndex(index)
+    const key = guessKeyColumn(chosen?.columns ?? [], chosen?.rows ?? [], files.map((f) => f.name))
+    setKeyColumn(key)
+    if (!excelTemplateTouched) setExcelTemplate(defaultExcelTemplate(chosen?.columns ?? [], key))
+  }
+
+  const loadWorkbook = async (file: File) => {
+    setWorkbook(null)
+    setWorkbookError(undefined)
+    setRun({ status: 'idle' })
+    try {
+      // SheetJS pèse ~400 ko : on ne le charge qu'au premier fichier Excel.
+      const { readWorkbook } = await import('@/lib/excel/read')
+      const sheets = readWorkbook(await file.arrayBuffer())
+      const firstWithRows = Math.max(0, sheets.findIndex((s) => s.rows.length > 0))
+      if (!sheets[firstWithRows]?.rows.length) throw new Error('Ce fichier ne contient aucune ligne de données.')
+      setWorkbook({ file, sheets })
+      selectSheet(sheets, firstWithRows)
+    } catch (e) {
+      setWorkbook({ file, sheets: [] })
+      setWorkbookError(e instanceof Error ? e.message : String(e))
+    }
   }
 
   const ops = (): RenameOp[] => plan.items.map((i) => ({ from: i.oldName, to: i.newName }))
@@ -179,21 +239,92 @@ export function BatchRenamePage() {
       {source && files.length > 0 && (
         <>
           <Step n={2} title="Le nouveau nom">
-            <div className="flex flex-wrap items-center gap-2 text-sm">
-              <span className="text-muted-foreground">Modèles prêts à l’emploi :</span>
-              {PRESETS.map((p) => (
-                <Button key={p.label} variant={template === p.template ? 'secondary' : 'outline'} size="sm" onClick={() => setTemplate(p.template)}>
-                  {p.label}
-                </Button>
-              ))}
-            </div>
+            <fieldset className="space-y-2">
+              <legend className="sr-only">Comment choisir les nouveaux noms</legend>
+              <div className="flex flex-wrap gap-x-6 gap-y-1 text-sm">
+                {(
+                  [
+                    ['modele', 'Avec un modèle'],
+                    ['excel', 'D’après un fichier Excel'],
+                  ] as const
+                ).map(([value, label]) => (
+                  <label key={value} className="flex items-center gap-2">
+                    <input type="radio" name="naming" value={value} checked={naming === value} onChange={() => setNaming(value)} />
+                    {label}
+                  </label>
+                ))}
+              </div>
+            </fieldset>
 
-            <TemplateField
-              value={template}
-              onChange={setTemplate}
-              variables={BUILTIN_VARIABLES.map((v) => ({ insert: v.insert, title: v.title }))}
-              error={plan.templateError?.message}
-            />
+            {naming === 'modele' ? (
+              <>
+                <div className="flex flex-wrap items-center gap-2 text-sm">
+                  <span className="text-muted-foreground">Modèles prêts à l’emploi :</span>
+                  {PRESETS.map((p) => (
+                    <Button key={p.label} variant={template === p.template ? 'secondary' : 'outline'} size="sm" onClick={() => setTemplate(p.template)}>
+                      {p.label}
+                    </Button>
+                  ))}
+                </div>
+
+                <TemplateField
+                  value={template}
+                  onChange={setTemplate}
+                  variables={BUILTIN_VARIABLES.map((v) => ({ insert: v.insert, title: v.title }))}
+                  error={plan.templateError?.message}
+                />
+              </>
+            ) : (
+              <>
+                <p className="text-sm text-muted-foreground">
+                  Une ligne par fichier : une colonne avec le nom actuel (avec ou sans l’extension), et une ou plusieurs colonnes pour
+                  construire le nouveau nom. Les fichiers absents de l’Excel gardent leur nom.
+                </p>
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <div className="space-y-2">
+                    <FileDropZone
+                      label="Fichier Excel"
+                      extensions={['.xlsx', '.xls', '.ods', '.csv']}
+                      icon={FileSpreadsheet}
+                      file={workbook?.file}
+                      detail={sheet && `${plural(sheet.rows.length, 'ligne')}, ${plural(sheet.columns.length, 'colonne')}`}
+                      error={workbookError}
+                      onFile={loadWorkbook}
+                    />
+                    {workbook && <SheetSelect sheets={workbook.sheets} value={sheetIndex} onChange={(i) => selectSheet(workbook.sheets, i)} />}
+                  </div>
+                  {sheet && (
+                    <div className="space-y-1.5">
+                      <Label htmlFor="rename-key">Colonne qui contient le nom actuel</Label>
+                      <select
+                        id="rename-key"
+                        value={keyColumn ?? ''}
+                        onChange={(e) => setKeyColumn(e.target.value)}
+                        className="h-9 w-full rounded-md border border-input bg-transparent px-2 text-sm"
+                      >
+                        {sheet.columns.map((c) => (
+                          <option key={c} value={c}>
+                            {c}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
+                </div>
+                {sheet && (
+                  <TemplateField
+                    value={excelTemplate}
+                    onChange={(v) => {
+                      setExcelTemplate(v)
+                      setExcelTemplateTouched(true)
+                    }}
+                    variables={sheet.columns.map((c) => ({ insert: `{${c}}`, label: c, title: `Colonne « ${c} »` }))}
+                    extraVariables={BUILTIN_VARIABLES.map((v) => ({ insert: v.insert, title: v.title }))}
+                    error={plan.templateError?.message}
+                  />
+                )}
+              </>
+            )}
 
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
               <div className="space-y-1.5">
@@ -236,16 +367,19 @@ export function BatchRenamePage() {
             </label>
           </Step>
 
+          {showPlan && (
           <Step n={3} title="Aperçu">
             {plan.unknownVariables.length > 0 && (
               <Alert variant="destructive">
                 <AlertTitle>Variable inconnue</AlertTitle>
                 <AlertDescription>
-                  {plan.unknownVariables.map((v) => `{${v}}`).join(', ')} n’existe pas. Variables possibles :{' '}
+                  {plan.unknownVariables.map((v) => `{${v}}`).join(', ')} n’existe pas.{' '}
+                  {naming === 'excel' ? 'Ce n’est ni une colonne de la feuille ni une variable intégrée' : 'Variables possibles'} :{' '}
                   {BUILTIN_VARIABLES.map((v) => v.insert.replace(/:.*\}/, '}')).join(', ')}.
                 </AlertDescription>
               </Alert>
             )}
+            {plan.excel && <ExcelSummary excel={plan.excel} total={plan.items.length} />}
             {!plan.templateError && (
               <>
                 <p className="text-sm">
@@ -312,9 +446,64 @@ export function BatchRenamePage() {
               </Alert>
             )}
           </Step>
+          )}
         </>
       )}
     </div>
+  )
+}
+
+function ExcelSummary({ excel, total }: { excel: NonNullable<ReturnType<typeof buildRenamePlan>['excel']>; total: number }) {
+  const missing = total - excel.matchedCount
+  const unused = excel.unusedRows
+  return (
+    <>
+      {excel.duplicates.length > 0 && (
+        <Alert variant="destructive">
+          <AlertTriangle />
+          <AlertTitle>Un même nom sur plusieurs lignes</AlertTitle>
+          <AlertDescription>
+            <ul className="list-disc pl-4">
+              {excel.duplicates.map((d) => (
+                <li key={d.name}>
+                  « {d.name} » : lignes {d.rows.join(', ')}
+                </li>
+              ))}
+            </ul>
+            Impossible de savoir quel nouveau nom donner. Garde une seule ligne par fichier.
+          </AlertDescription>
+        </Alert>
+      )}
+      {excel.matchedCount === 0 && excel.duplicates.length === 0 && (
+        <Alert variant="destructive">
+          <AlertTriangle />
+          <AlertTitle>Aucun fichier trouvé dans l’Excel</AlertTitle>
+          <AlertDescription>Vérifie la colonne qui contient le nom actuel.</AlertDescription>
+        </Alert>
+      )}
+      {excel.matchedCount > 0 && (missing > 0 || unused.length > 0) && (
+        <Alert>
+          <AlertTriangle />
+          <AlertTitle>À vérifier</AlertTitle>
+          <AlertDescription>
+            <ul className="list-disc pl-4">
+              {missing > 0 && (
+                <li>
+                  {plural(missing, 'fichier')} absent{missing > 1 ? 's' : ''} de l’Excel : {missing > 1 ? 'ils gardent leur nom' : 'il garde son nom'}.
+                </li>
+              )}
+              {unused.length > 0 && (
+                <li>
+                  {unused.length > 1 ? `${unused.length} lignes de l’Excel ne correspondent` : 'Une ligne de l’Excel ne correspond'} à
+                  aucun fichier : {unused.slice(0, LIST_LIMIT).map((u) => `« ${u.name} » (ligne ${u.row})`).join(', ')}
+                  {unused.length > LIST_LIMIT && ` et ${unused.length - LIST_LIMIT} autres`}.
+                </li>
+              )}
+            </ul>
+          </AlertDescription>
+        </Alert>
+      )}
+    </>
   )
 }
 

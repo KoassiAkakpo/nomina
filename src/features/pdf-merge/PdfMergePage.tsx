@@ -38,6 +38,9 @@ type Entry =
 
 type ReadyEntry = Extract<Entry, { status: 'ready' }>
 
+/** Type des données glissées d'une page à l'autre dans la grille. */
+const PAGE_MIME = 'application/x-nomina-page'
+
 type Saving = { status: 'idle' } | { status: 'running'; done: number; total: number } | { status: 'error'; message: string }
 
 export function PdfMergePage() {
@@ -252,9 +255,12 @@ function PageGrid({
   const [dragFrom, setDragFrom] = useState<number>()
   const [dragOver, setDragOver] = useState<number>()
 
+  // La page déplacée voyage dans le glisser-déposer lui-même : l'état React (dragFrom) ne sert
+  // qu'à l'affichage, et pourrait ne pas être à jour si le dépôt suit de très près le départ.
   const onDrop = (e: DragEvent, to: number) => {
     e.preventDefault()
-    if (dragFrom !== undefined) onChange((p) => movePage(p, dragFrom, to))
+    const id = e.dataTransfer.getData(PAGE_MIME)
+    if (id) onChange((p) => movePage(p, p.findIndex((x) => x.id === id), to))
     setDragFrom(undefined)
     setDragOver(undefined)
   }
@@ -271,6 +277,7 @@ function PageGrid({
             draggable
             onDragStart={(e) => {
               setDragFrom(pos)
+              e.dataTransfer.setData(PAGE_MIME, page.id)
               e.dataTransfer.effectAllowed = 'move'
             }}
             onDragOver={(e) => {
@@ -290,16 +297,20 @@ function PageGrid({
             )}
           >
             <div className="relative flex aspect-square items-center justify-center overflow-hidden rounded bg-muted">
-              {thumbs[page.id] ? (
+              {/* Le numéro reste en place sous la miniature : retirer l'élément cliqué au moment où la miniature
+                  arrive ferait abandonner un glisser-déposer en cours. */}
+              <span className="text-muted-foreground">{page.index + 1}</span>
+              {thumbs[page.id] && (
                 <img
                   src={thumbs[page.id]}
                   alt=""
                   draggable={false}
-                  className={cn('max-h-full max-w-full shadow-sm transition-transform', page.deleted && 'opacity-30')}
+                  className={cn(
+                    'absolute inset-0 m-auto max-h-full max-w-full shadow-sm transition-transform',
+                    page.deleted && 'opacity-30',
+                  )}
                   style={{ transform: `rotate(${page.rotation}deg)` }}
                 />
-              ) : (
-                <span className="text-muted-foreground">{page.index + 1}</span>
               )}
               {page.deleted && (
                 <span className="absolute inset-x-0 top-1/2 -translate-y-1/2 bg-destructive/90 py-0.5 text-center font-medium text-white">
