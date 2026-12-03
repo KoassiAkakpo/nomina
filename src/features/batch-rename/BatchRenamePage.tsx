@@ -1,4 +1,18 @@
-import { AlertTriangle, CheckCircle2, Download, FileDown, FileSpreadsheet, FolderOpen, FolderUp, Loader2, PenLine, Trash2, Undo2, Upload } from 'lucide-react'
+import {
+  AlertTriangle,
+  CheckCircle2,
+  Download,
+  FileDown,
+  FileSpreadsheet,
+  FolderOpen,
+  FolderUp,
+  History,
+  Loader2,
+  PenLine,
+  Trash2,
+  Undo2,
+  Upload,
+} from 'lucide-react'
 import { useMemo, useState, type DragEvent, type ReactNode } from 'react'
 import { FileDropZone } from '@/components/FileDropZone'
 import { FolderField } from '@/components/FolderField'
@@ -11,7 +25,8 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import type { Sheet } from '@/lib/excel/read'
 import { plural } from '@/lib/format'
-import { applyRenames, RenameError, renameLogCsv, type RenameOp } from '@/lib/rename/apply'
+import { applyRenames, RenameError, type RenameOp } from '@/lib/rename/apply'
+import { renameLogCsv } from '@/lib/rename/log'
 import { isIgnoredFile, type ExistingEntry } from '@/lib/template'
 import { cn } from '@/lib/utils'
 import { zipLazy } from '@/lib/zip'
@@ -27,6 +42,7 @@ import {
 import { BUILTIN_VARIABLES, buildRenamePlan, DEFAULT_OPTIONS, FOLDER_PRESETS, PRESETS, type RenameOptions, type SortOrder } from './plan'
 import { defaultExcelTemplate, guessKeyColumn } from './excel'
 import { RenameTable } from './RenameTable'
+import { UndoFromLog } from './UndoFromLog'
 
 type Source = { kind: 'directory'; listing: DirectoryListing } | { kind: 'files'; files: File[] }
 
@@ -60,6 +76,9 @@ export function BatchRenamePage() {
   const [options, setOptions] = useState<RenameOptions>(DEFAULT_OPTIONS)
   const [run, setRun] = useState<Run>({ status: 'idle' })
   const [dragging, setDragging] = useState(false)
+  // Annuler un ancien renommage avec son journal, à la place des étapes du renommage.
+  const [undoOpen, setUndoOpen] = useState(false)
+  const [undoBusy, setUndoBusy] = useState(false)
 
   const [naming, setNaming] = useState<Naming>('modele')
   const [workbook, setWorkbook] = useState<LoadedWorkbook | null>(null)
@@ -85,7 +104,7 @@ export function BatchRenamePage() {
   )
   // En mode Excel, l'aperçu attend le fichier Excel.
   const showPlan = naming === 'modele' || Boolean(excel)
-  const busy = run.status === 'running'
+  const busy = run.status === 'running' || undoBusy
 
   const setOption = <K extends keyof RenameOptions>(key: K, value: RenameOptions[K]) => setOptions((o) => ({ ...o, [key]: value }))
 
@@ -94,6 +113,7 @@ export function BatchRenamePage() {
       const listing = await pickDirectory()
       if (!listing) return
       setSource({ kind: 'directory', listing })
+      setUndoOpen(false)
       setRun({ status: 'idle' })
     } catch (e) {
       setRun({ status: 'error', message: `Impossible d’ouvrir le dossier : ${(e as Error).message}` })
@@ -104,6 +124,7 @@ export function BatchRenamePage() {
     const added = Array.from(list ?? []).filter((f) => !isIgnoredFile(f.name))
     if (added.length === 0) return
     setSource((s) => ({ kind: 'files', files: [...(s?.kind === 'files' ? s.files : []), ...added] }))
+    setUndoOpen(false)
     setRun({ status: 'idle' })
   }
 
@@ -164,6 +185,10 @@ export function BatchRenamePage() {
       )
     }
     // Relit le dossier dans tous les cas, pour que la liste reflète l'état réel.
+    await reload(handle)
+  }
+
+  const reload = async (handle: FileSystemDirectoryHandle) => {
     try {
       setSource({ kind: 'directory', listing: await listDirectory(handle) })
     } catch {
@@ -197,7 +222,9 @@ export function BatchRenamePage() {
             <div className="space-y-3 rounded-lg border p-4">
               <div>
                 <h3 className="font-medium">Renommer directement dans un dossier</h3>
-                <p className="text-sm text-muted-foreground">Les fichiers sont renommés sur place. Tu pourras annuler juste après.</p>
+                <p className="text-sm text-muted-foreground">
+                  Les fichiers sont renommés sur place. Tu pourras annuler juste après, ou plus tard avec le journal CSV.
+                </p>
               </div>
               <Button variant="outline" onClick={chooseDirectory} disabled={busy}>
                 <FolderOpen /> Choisir un dossier
@@ -245,14 +272,24 @@ export function BatchRenamePage() {
                 <>{plural(files.length, 'fichier')} importé{files.length > 1 ? 's' : ''}</>
               )}
             </span>
-            <Button variant="ghost" size="sm" onClick={() => (setSource(null), setRun({ status: 'idle' }))} disabled={busy}>
+            <Button variant="ghost" size="sm" onClick={() => (setSource(null), setRun({ status: 'idle' }), setUndoOpen(false))} disabled={busy}>
               <Trash2 /> Vider la liste
             </Button>
+            {source.kind === 'directory' && (
+              <Button variant="outline" size="sm" onClick={() => (setUndoOpen((o) => !o), setRun({ status: 'idle' }))} disabled={busy}>
+                {undoOpen ? <PenLine /> : <History />}
+                {undoOpen ? 'Revenir au renommage' : 'Annuler un renommage précédent'}
+              </Button>
+            )}
           </div>
         )}
       </Step>
 
-      {source && files.length > 0 && (
+      {source?.kind === 'directory' && undoOpen && (
+        <UndoFromLog listing={source.listing} onChanged={() => reload(source.listing.handle)} onBusy={setUndoBusy} />
+      )}
+
+      {source && files.length > 0 && !undoOpen && (
         <>
           <Step n={2} title="Le nouveau nom">
             <fieldset className="space-y-2">
@@ -436,12 +473,12 @@ export function BatchRenamePage() {
               {source.kind === 'directory' ? (
                 <Button onClick={() => renameInPlace(ops(), 'Renommage en cours…', false, plan.newFolders)} disabled={!plan.ready || plan.changedCount === 0 || busy}>
                   {busy ? <Loader2 className="animate-spin" /> : <PenLine />}
-                  {busy ? `${run.label} ${run.done}/${run.total}` : `Renommer ${plural(plan.changedCount, 'fichier')}`}
+                  {run.status === 'running' ? `${run.label} ${run.done}/${run.total}` : `Renommer ${plural(plan.changedCount, 'fichier')}`}
                 </Button>
               ) : (
                 <Button onClick={downloadZip} disabled={!plan.ready || busy}>
                   {busy ? <Loader2 className="animate-spin" /> : <Download />}
-                  {busy ? `${run.label} ${run.done}/${run.total}` : `Télécharger le ZIP (${plural(plan.items.length, 'fichier')})`}
+                  {run.status === 'running' ? `${run.label} ${run.done}/${run.total}` : `Télécharger le ZIP (${plural(plan.items.length, 'fichier')})`}
                 </Button>
               )}
             </div>

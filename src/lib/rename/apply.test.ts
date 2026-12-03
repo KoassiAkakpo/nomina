@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { applyRenames, RenameError, renameLogCsv, type RenameTarget } from './apply'
+import { applyRenames, RenameError, type RenameTarget } from './apply'
 
 /** Dossier en mémoire, insensible à la casse comme macOS et Windows. */
 class FakeDir implements RenameTarget {
@@ -80,11 +80,5 @@ describe('applyRenames', () => {
     const error = (await applyRenames(dir, [{ from: 'a', to: 'x' }, { from: 'b', to: 'y' }], opts).catch((e: unknown) => e)) as RenameError
     expect(error.rolledBack).toBe(false)
     expect(error.stranded).toEqual([{ original: 'a', current: '.tmp-0' }])
-  })
-})
-
-describe('renameLogCsv', () => {
-  it('produit un CSV pour Excel en français', () => {
-    expect(renameLogCsv([{ from: 'a;b.jpg', to: 'Le "best".jpg' }])).toBe('﻿Ancien nom;Nouveau nom\r\n"a;b.jpg";"Le ""best"".jpg"\r\n')
   })
 })

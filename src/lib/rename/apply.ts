@@ -111,10 +111,3 @@ async function rollback(target: RenameTarget, ops: RenameOp[], temps: string[], 
   }
   return ops.flatMap((op, i) => (current[i] === op.from ? [] : [{ original: op.from, current: current[i] }]))
 }
-
-/** Journal CSV « ancien nom ; nouveau nom », lisible par Excel en français (séparateur ; et BOM). */
-export function renameLogCsv(ops: RenameOp[]): string {
-  const cell = (s: string) => (/[";\n\r]/.test(s) ? `"${s.replaceAll('"', '""')}"` : s)
-  const lines = ['Ancien nom;Nouveau nom', ...ops.map((op) => `${cell(op.from)};${cell(op.to)}`)]
-  return '﻿' + lines.join('\r\n') + '\r\n'
-}

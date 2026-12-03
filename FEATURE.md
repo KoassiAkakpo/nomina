@@ -122,6 +122,16 @@ Règles :
 - Le renommage se fait en deux temps (nom temporaire, puis nom final). Échanger deux noms ou ne changer que la casse marche donc sans souci. Si une étape échoue, tout est remis comme avant.
 - Avec « Ajouter un dossier », les fichiers des sous-dossiers sont tous mis à plat dans le ZIP.
 
+### Annuler un renommage précédent ✅
+
+Dans le mode « Renommer directement dans un dossier », après avoir choisi le dossier : bouton « Annuler un renommage précédent ». On ajoute le journal CSV téléchargé après le renommage, et chaque fichier reprend son ancien nom.
+
+- Le journal peut avoir été ouvert et réenregistré dans Excel : séparateur `;`, `,` ou tabulation, avec ou sans en-tête, lignes vides ignorées.
+- L'aperçu montre l'état de chaque ligne : « À remettre », « Déjà à son ancien nom » (annulation déjà faite), « Introuvable dans le dossier », « Ancien nom déjà pris » (un autre fichier, qui ne bouge pas, porte ce nom) ou « Plusieurs lignes » (le même nom cité deux fois dans le journal).
+- Seuls les fichiers « À remettre » sont renommés, les autres sont laissés tels quels. Les échanges de noms et les changements de casse marchent, comme pour le renommage.
+- Les fichiers rangés dans des sous-dossiers reviennent à la racine, et les dossiers vidés sont supprimés.
+- Si une étape échoue, tout est remis comme avant. On peut télécharger le journal de l'annulation.
+
 ### Ranger dans des dossiers ✅
 
 Une option « Ranger dans des dossiers » dans le renommage et dans la découpe de PDF, avec son propre modèle, à côté du modèle de nom.
@@ -151,7 +161,7 @@ Une option « Ranger dans des dossiers » dans le renommage et dans la découpe 
 
 - ✅ **Renommer à partir d'un fichier Excel** : fait, dans l'outil de renommage.
 - ✅ **Ranger dans des dossiers selon un modèle** : fait, dans le renommage et dans la découpe, voir « Ranger dans des dossiers » plus haut.
-- 🚧 **Historique et annulation** : le journal CSV et l'annulation juste après le renommage sont faits. Reste à pouvoir annuler plus tard, à partir d'un journal CSV réimporté.
+- ✅ **Historique et annulation** : fait, juste après le renommage ou plus tard avec le journal CSV, voir « Annuler un renommage précédent » plus haut.
 - 📋 **Détecter les doublons** : même contenu, noms différents.
 - 📋 **Modèles sauvegardés** : retrouver ses modèles préférés d'une session à l'autre.
 - 📋 **Variables issues des photos** : date de prise de vue, appareil (données EXIF).

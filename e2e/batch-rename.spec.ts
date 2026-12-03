@@ -68,6 +68,9 @@ test.describe('renommage sur place (File System Access API)', () => {
     await page.addInitScript(() => {
       window.showDirectoryPicker = async () => {
         const root = await navigator.storage.getDirectory()
+        // Une seule fois par test : après un rechargement de la page, on retrouve le dossier tel quel.
+        if (sessionStorage.getItem('opfs-pret')) return root
+        sessionStorage.setItem('opfs-pret', '1')
         for await (const name of root.keys()) await root.removeEntry(name, { recursive: true })
         for (const [name, text] of [['IMG_2.txt', 'deux'], ['IMG_1.txt', 'un'], ['.DS_Store', 'mac']]) {
           const writable = await (await root.getFileHandle(name, { create: true })).createWritable()
@@ -88,6 +91,19 @@ test.describe('renommage sur place (File System Access API)', () => {
         out[name] = entry.kind === 'file' ? await (await (entry as FileSystemFileHandle).getFile()).text() : '(dossier)'
       }
       return out
+    })
+
+  const tree = (page: Page) =>
+    page.evaluate(async () => {
+      const out: string[] = []
+      const walk = async (dir: FileSystemDirectoryHandle, prefix: string) => {
+        for await (const [name, entry] of dir.entries()) {
+          out.push(prefix + name + (entry.kind === 'directory' ? '/' : ''))
+          if (entry.kind === 'directory') await walk(entry as FileSystemDirectoryHandle, `${prefix}${name}/`)
+        }
+      }
+      await walk(await navigator.storage.getDirectory(), '')
+      return out.sort()
     })
 
   test('renomme dans le dossier, évite les noms pris, puis annule', async ({ page }) => {
@@ -130,18 +146,6 @@ test.describe('renommage sur place (File System Access API)', () => {
 
     await page.getByRole('button', { name: 'Renommer 2 fichiers' }).click()
     await expect(page.getByText('2 fichiers renommés')).toBeVisible()
-    const tree = (page: Page) =>
-      page.evaluate(async () => {
-        const out: string[] = []
-        const walk = async (dir: FileSystemDirectoryHandle, prefix: string) => {
-          for await (const [name, entry] of dir.entries()) {
-            out.push(prefix + name + (entry.kind === 'directory' ? '/' : ''))
-            if (entry.kind === 'directory') await walk(entry as FileSystemDirectoryHandle, `${prefix}${name}/`)
-          }
-        }
-        await walk(await navigator.storage.getDirectory(), '')
-        return out.sort()
-      })
     expect(await tree(page)).toEqual([
       '.DS_Store',
       'Photo 002.txt/',
@@ -155,6 +159,40 @@ test.describe('renommage sur place (File System Access API)', () => {
     await page.getByRole('button', { name: 'Annuler le renommage' }).click()
     await expect(page.getByText('Renommage annulé')).toBeVisible()
     expect(await tree(page)).toEqual(['.DS_Store', 'IMG_1.txt', 'IMG_2.txt', 'Photo 002.txt/'])
+  })
+
+  test('annule plus tard, à partir du journal CSV réimporté', async ({ page }) => {
+    await openTool(page)
+    await page.getByRole('button', { name: 'Choisir un dossier' }).click()
+    await page.getByLabel('Ranger dans des dossiers').check()
+    await page.getByLabel('Modèle de dossier').fill('Rangé')
+    await page.getByRole('button', { name: 'Renommer 2 fichiers' }).click()
+    await expect(page.getByText('2 fichiers renommés')).toBeVisible()
+
+    const downloadPromise = page.waitForEvent('download')
+    await page.getByRole('button', { name: 'Télécharger le journal (CSV)' }).click()
+    const csv = await readFile(await (await downloadPromise).path(), 'utf8')
+    expect(csv).toContain('IMG_1.txt;Rangé/Photo 001.txt')
+
+    // Plus tard : la page a été fermée, on rouvre le dossier et on réimporte le journal (avec une ligne en trop).
+    await page.reload()
+    await page.getByRole('tab', { name: 'Renommer des fichiers' }).click()
+    await page.getByRole('button', { name: 'Choisir un dossier' }).click()
+    await expect(page.getByText(/Dossier .*: 0 fichier/)).toBeVisible()
+    await page.getByRole('button', { name: 'Annuler un renommage précédent' }).click()
+    await page.getByLabel('Journal du renommage').setInputFiles({
+      name: 'journal-renommage.csv',
+      mimeType: 'text/csv',
+      buffer: Buffer.from(csv + 'IMG_9.txt;Rangé/Photo 009.txt\r\n'),
+    })
+    await expect(page.getByText('2 fichiers à remettre à leur ancien nom, 1 introuvable.')).toBeVisible()
+    await expect(page.getByRole('row', { name: /Rangé\/Photo 001\.txt.*IMG_1\.txt.*À remettre/ })).toBeVisible()
+
+    await page.getByRole('button', { name: 'Remettre 2 fichiers à leur ancien nom' }).click()
+    await expect(page.getByText('2 fichiers remis à leur ancien nom')).toBeVisible()
+    expect(await tree(page)).toEqual(['.DS_Store', 'IMG_1.txt', 'IMG_2.txt', 'Photo 002.txt/'])
+    // Le dossier a été relu : relancer ne referait rien.
+    await expect(page.getByText('0 fichier à remettre à son ancien nom, 2 déjà remis, 1 introuvable.')).toBeVisible()
   })
 })
 
