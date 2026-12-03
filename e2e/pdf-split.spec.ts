@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test'
 import { unzipSync } from 'fflate'
 import { readFile } from 'node:fs/promises'
 import { PDFDict, PDFDocument, PDFHexString, PDFName, type PDFRef, StandardFonts } from 'pdf-lib'
-import { utils, write } from 'xlsx'
+import { read, utils, write } from 'xlsx'
 
 async function makePdf(pages: number) {
   const doc = await PDFDocument.create()
@@ -108,6 +108,23 @@ test('découpe un PDF et télécharge un ZIP nommé d’après l’Excel', async
   const second = await PDFDocument.load(files['Attestation DIOP Moussa.pdf'])
   expect(second.getPageCount()).toBe(2)
   expect(second.getPage(0).getWidth()).toBe(202)
+})
+
+test('télécharge le récapitulatif Excel de la découpe', async ({ page }) => {
+  await upload(page, 6)
+  await expect(page.getByText('3 fichiers de 2 pages.')).toBeVisible()
+  const downloadPromise = page.waitForEvent('download')
+  await page.getByRole('button', { name: 'Récapitulatif (Excel)' }).click()
+  const download = await downloadPromise
+  expect(download.suggestedFilename()).toBe('attestations - récapitulatif.xlsx')
+  const book = read(await readFile(await download.path()))
+  expect(book.SheetNames).toEqual(['Récapitulatif'])
+  expect(utils.sheet_to_json(book.Sheets['Récapitulatif'], { header: 1 })).toEqual([
+    ['Ligne', 'Fichier', 'Dossier', 'Pages', 'Nombre de pages', 'Nom', 'Prénom', 'Remarques'],
+    [1, 'Ba Awa.pdf', '', '1-2', 2, 'Ba', 'Awa', ''],
+    [2, 'Diop Moussa.pdf', '', '3-4', 2, 'Diop', 'Moussa', ''],
+    [3, 'Ndiaye Fatou.pdf', '', '5-6', 2, 'Ndiaye', 'Fatou', ''],
+  ])
 })
 
 test('bloque la découpe quand les pages ne tombent pas juste', async ({ page }) => {

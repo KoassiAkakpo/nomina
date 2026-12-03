@@ -93,6 +93,8 @@ In text mode, pages with no text (`pagesWithoutText()` in [src/lib/pdf/ocr.ts](s
 
 `readWorkbook()` returns every sheet as `{ name, columns, rows }`. The first non-empty row is the header, headers are trimmed, blank ones become `Colonne N`, duplicates get a "(2)" suffix, and `{ } | :` are replaced with spaces so every header stays usable in a template. Dates come back as `Date` objects (`cellDates: true`), which the template engine formats.
 
+Writing: [src/lib/excel/write.ts](src/lib/excel/write.ts) `writeWorkbook()` (one sheet, column widths, autofilter). Call it through `downloadWorkbook()` in [download.ts](src/platform/download.ts), which imports it dynamically. The « Récapitulatif (Excel) » buttons build their grid with the pure `splitSummary()` ([pdf-split/summary.ts](src/features/pdf-split/summary.ts), Excel columns or `signet` appended) and `renameSummary()` ([batch-rename/summary.ts](src/features/batch-rename/summary.ts)).
+
 ### Merge and organize ([src/features/pdf-merge/](src/features/pdf-merge/))
 
 The page holds the loaded files and a flat list of `PageItem` (`fileId`, source `index`, extra `rotation`, `deleted`). [plan.ts](src/features/pdf-merge/plan.ts) has the pure operations (`movePage`, `rotatePages`, `toggleDeleted`, `resetPages`) and `buildMergePlan()`, which turns the kept pages into `PageSpec`s for [src/lib/pdf/assemble.ts](src/lib/pdf/assemble.ts). `assemblePdf()` runs in the worker (`pdfWorker().assemble()`): it loads each source once, copies the used pages in one `copyPages` call per source, and adds the extra rotation to the page's own `/Rotate`. Deleted pages stay in the list (struck through) so they can be restored.

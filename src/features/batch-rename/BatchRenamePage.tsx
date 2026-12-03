@@ -1,5 +1,6 @@
 import {
   AlertTriangle,
+  Sheet as SheetIcon,
   CheckCircle2,
   CopyX,
   Download,
@@ -33,7 +34,7 @@ import { renameLogCsv } from '@/lib/rename/log'
 import { isIgnoredFile, type ExistingEntry } from '@/lib/template'
 import { cn } from '@/lib/utils'
 import { zipLazy } from '@/lib/zip'
-import { downloadBlob } from '@/platform/download'
+import { downloadBlob, downloadWorkbook } from '@/platform/download'
 import {
   directoryTarget,
   listDirectory,
@@ -44,6 +45,7 @@ import {
 } from '@/platform/fs-access'
 import { BUILTIN_VARIABLES, buildRenamePlan, DEFAULT_OPTIONS, FOLDER_PRESETS, PRESETS, type RenameOptions, type SortOrder } from './plan'
 import { defaultExcelTemplate, guessKeyColumn } from './excel'
+import { renameSummary } from './summary'
 import { RenameTable } from './RenameTable'
 import { DuplicatesPanel } from './DuplicatesPanel'
 import { UndoFromLog } from './UndoFromLog'
@@ -564,6 +566,15 @@ export function BatchRenamePage() {
                   {run.status === 'running' ? `${run.label} ${run.done}/${run.total}` : `Télécharger le ZIP (${plural(plan.items.length, 'fichier')})`}
                 </Button>
               )}
+              <Button
+                variant="outline"
+                onClick={() => void downloadWorkbook(renameSummary(plan.items), 'récapitulatif du renommage.xlsx')}
+                disabled={!plan.ready}
+                title="Anciens et nouveaux noms dans un fichier Excel, pour vérifier ou garder une trace"
+              >
+                <SheetIcon />
+                Récapitulatif (Excel)
+              </Button>
             </div>
 
           </Step>

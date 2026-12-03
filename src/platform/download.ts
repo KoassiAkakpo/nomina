@@ -10,3 +10,11 @@ export function downloadBlob(data: BlobPart, fileName: string, type = 'applicati
   // Laisse au navigateur le temps de démarrer le téléchargement avant de libérer la mémoire.
   setTimeout(() => URL.revokeObjectURL(url), 10_000)
 }
+
+export const XLSX_TYPE = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+
+/** Télécharge un tableau en classeur Excel. SheetJS n'est chargé qu'à ce moment-là. */
+export async function downloadWorkbook(grid: import('@/lib/excel/read').Cell[][], fileName: string, sheetName = 'Récapitulatif') {
+  const { writeWorkbook } = await import('@/lib/excel/write')
+  downloadBlob(writeWorkbook(sheetName, grid) as Uint8Array<ArrayBuffer>, fileName, XLSX_TYPE)
+}

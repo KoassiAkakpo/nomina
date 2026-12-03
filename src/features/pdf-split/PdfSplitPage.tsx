@@ -1,5 +1,5 @@
 import { proxy } from 'comlink'
-import { AlertTriangle, Download, FileSpreadsheet, FileText, Loader2, ScanText, Square } from 'lucide-react'
+import { AlertTriangle, Download, FileSpreadsheet, Sheet as SheetIcon, FileText, Loader2, ScanText, Square } from 'lucide-react'
 import { useMemo, useRef, useState } from 'react'
 import { FileDropZone } from '@/components/FileDropZone'
 import { SheetSelect } from '@/components/SheetSelect'
@@ -18,7 +18,7 @@ import { describePdfError } from '@/lib/pdf/errors'
 import { formatPageList } from '@/lib/pdf/match'
 import { pagesWithoutText, withRecognizedText } from '@/lib/pdf/ocr'
 import { splitExtension } from '@/lib/template'
-import { downloadBlob } from '@/platform/download'
+import { downloadBlob, downloadWorkbook } from '@/platform/download'
 import { recognizePages } from '@/platform/ocr'
 import { extractBookmarks, extractPageTexts } from '@/platform/pdfjs'
 import { pdfWorker } from '@/workers/pdf'
@@ -37,6 +37,7 @@ import {
   type SplitPlan,
 } from './plan'
 import { PlanTable } from './PlanTable'
+import { splitSummary } from './summary'
 import { useJob } from './useJob'
 
 interface LoadedPdf {
@@ -209,6 +210,12 @@ export function PdfSplitPage() {
 
   const toggleColumn = (column: string) =>
     setMatchColumns((cols) => (cols.includes(column) ? cols.filter((c) => c !== column) : [...cols, column]))
+
+  const downloadSummary = async () => {
+    if (!plan?.ready) return
+    const { rows, columns } = source === 'excel' ? { rows: sheet?.rows ?? [], columns: sheet?.columns ?? [] } : { rows: fixed?.rows ?? [], columns: source === 'signets' ? ['signet'] : [] }
+    await downloadWorkbook(splitSummary(plan.items, rows, columns, source === 'excel' ? 'Ligne' : 'N°'), `${pdfName} - récapitulatif.xlsx`)
+  }
 
   const generate = async () => {
     if (!pdf || !plan?.ready) return
@@ -414,6 +421,10 @@ export function PdfSplitPage() {
                 {generation.status === 'running'
                   ? `Découpe en cours… ${generation.done}/${generation.total}`
                   : `Télécharger le ZIP (${plural(plan.ready ? plan.fileCount : plan.items.length, 'fichier')})`}
+              </Button>
+              <Button variant="outline" onClick={() => void downloadSummary()} disabled={!plan.ready} title="La liste des fichiers produits, avec leurs pages et les colonnes de l’Excel, pour vérifier ou garder une trace">
+                <SheetIcon />
+                Récapitulatif (Excel)
               </Button>
               {!pdf && <span className="text-sm text-muted-foreground">Ajoute le PDF pour lancer la découpe.</span>}
             </div>

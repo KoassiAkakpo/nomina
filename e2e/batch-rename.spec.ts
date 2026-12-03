@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
 import { unzipSync } from 'fflate'
 import { readFile } from 'node:fs/promises'
-import { utils, write } from 'xlsx'
+import { read, utils, write } from 'xlsx'
 
 declare global {
   interface Window {
@@ -366,6 +366,22 @@ test('enregistre un modèle et le retrouve après un rechargement', async ({ pag
   await page.getByRole('button', { name: 'Oublier le modèle « Gorée Institute {n:001} »' }).click()
   await expect(page.getByRole('button', { name: 'Gorée Institute {n:001}', exact: true })).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Enregistrer ce modèle' }).first()).toBeEnabled()
+})
+
+test('télécharge le récapitulatif Excel du renommage', async ({ page }) => {
+  await openTool(page)
+  await page.getByLabel('Ajouter des fichiers').setInputFiles([file('IMG_2.jpg', 'b'), file('IMG_1.jpg', 'a')])
+  await expect(page.getByRole('cell', { name: 'Photo 002.jpg' })).toBeVisible()
+  const downloadPromise = page.waitForEvent('download')
+  await page.getByRole('button', { name: 'Récapitulatif (Excel)' }).click()
+  const download = await downloadPromise
+  expect(download.suggestedFilename()).toBe('récapitulatif du renommage.xlsx')
+  const book = read(await readFile(await download.path()))
+  expect(utils.sheet_to_json(book.Sheets[book.SheetNames[0]], { header: 1 })).toEqual([
+    ['N°', 'Nom actuel', 'Nouveau nom', 'Dossier', 'Remarques'],
+    [1, 'IMG_1.jpg', 'Photo 001.jpg', '', ''],
+    [2, 'IMG_2.jpg', 'Photo 002.jpg', '', ''],
+  ])
 })
 
 test('exporte les modèles dans un fichier et les réimporte', async ({ page }) => {

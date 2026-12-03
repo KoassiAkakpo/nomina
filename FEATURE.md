@@ -226,7 +226,7 @@ Un onglet à part, « Convertir des images ». On ajoute des images (glisser-dé
 ### Travail en équipe
 
 - ✅ **Exporter et importer « Mes modèles »** : à côté de « Mes modèles », « Exporter mes modèles » télécharge un petit fichier (`nomina-modeles-AAAA-MM-JJ.json`) avec les modèles de tous les outils. « Importer » les ajoute après ceux déjà enregistrés, sans doublon ni dépasser 12 par liste, et dit combien ont été ajoutés.
-- 📋 **Récapitulatif Excel** de chaque découpe ou renommage : nom produit, pages, ligne d'origine, pour garder une trace ou vérifier.
+- ✅ **Récapitulatif Excel** : le bouton « Récapitulatif (Excel) », à côté du téléchargement, donne un classeur avec une ligne par fichier. Pour la découpe : fichier, dossier, pages, nombre de pages, les colonnes de l'Excel (ou le signet) et les remarques (ligne introuvable, doublon renommé, case vide). Pour le renommage : ancien nom, nouveau nom, dossier et remarques. Les en-têtes ont un filtre, prêt à trier.
 
 ### Interface
 
