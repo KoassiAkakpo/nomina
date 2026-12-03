@@ -31,11 +31,11 @@ export function RenameTable({ items }: { items: RenameItem[] }) {
               </TableCell>
               <TableCell className="space-x-1 whitespace-normal">
                 {item.notInExcel && <Badge variant="outline">Absent de l’Excel</Badge>}
-                {item.blank && <Badge variant="outline" className="border-amber-400 text-amber-700">Nouveau nom vide</Badge>}
+                {item.blank && <Badge variant="outline" className="border-warning-border text-warning">Nouveau nom vide</Badge>}
                 {item.unchanged && !item.notInExcel && !item.blank && <Badge variant="outline">Inchangé</Badge>}
                 {item.deduped && <Badge variant="secondary">Doublon renommé</Badge>}
                 {item.empty.length > 0 && (
-                  <Badge variant="outline" className="border-amber-400 text-amber-700">
+                  <Badge variant="outline" className="border-warning-border text-warning">
                     Vide : {item.empty.join(', ')}
                   </Badge>
                 )}

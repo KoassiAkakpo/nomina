@@ -17,7 +17,7 @@ import { buildUndoPlan, type UndoStatus } from './undo'
 const STATUS: Record<UndoStatus, { label: string; className?: string; variant: 'outline' | 'secondary' | 'destructive' }> = {
   ok: { label: 'À remettre', variant: 'secondary' },
   deja: { label: 'Déjà à son ancien nom', variant: 'outline' },
-  introuvable: { label: 'Introuvable dans le dossier', variant: 'outline', className: 'border-amber-400 text-amber-700' },
+  introuvable: { label: 'Introuvable dans le dossier', variant: 'outline', className: 'border-warning-border text-warning' },
   pris: { label: 'Ancien nom déjà pris', variant: 'destructive' },
   doublon: { label: 'Plusieurs lignes', variant: 'destructive' },
 }

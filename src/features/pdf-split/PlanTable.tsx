@@ -27,7 +27,7 @@ export function PlanTable({ items, numberLabel = 'Ligne' }: { items: PlanItem[];
               </TableCell>
               <TableCell className="space-x-1 whitespace-normal">
                 {item.empty.length > 0 && (
-                  <Badge variant="outline" className="border-amber-400 text-amber-700">
+                  <Badge variant="outline" className="border-warning-border text-warning">
                     Vide : {item.empty.join(', ')}
                   </Badge>
                 )}

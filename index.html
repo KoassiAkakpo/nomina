@@ -6,7 +6,18 @@
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="apple-touch-icon" href="/apple-touch-icon-180x180.png" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#0f172a" />
+    <meta name="theme-color" content="#f5f6fa" />
+    <script>
+      // Thème sombre appliqué avant le premier affichage (sinon un éclair blanc). Même clé que src/platform/theme.ts.
+      try {
+        var t = localStorage.getItem('nomina:theme')
+        if (t === 'sombre' || (t !== 'clair' && matchMedia('(prefers-color-scheme: dark)').matches)) {
+          document.documentElement.classList.add('dark')
+          document.documentElement.style.colorScheme = 'dark'
+          document.querySelector('meta[name="theme-color"]').setAttribute('content', '#0f1226')
+        }
+      } catch (e) {}
+    </script>
     <meta name="description" content="Découpe, renomme et range tes fichiers, sans qu’ils quittent ton ordinateur." />
     <title>Nomina</title>
   </head>

@@ -202,6 +202,9 @@ Un onglet à part, « Convertir des images ». On ajoute des images (glisser-dé
 - ✅ **Sélection de plusieurs pages** dans l'outil de fusion : fait, voir plus haut.
 - ✅ **Numéroter ou tamponner les pages** : fait, dans l'outil de fusion.
 - ✅ **Tampons avec d'autres alphabets** : fait, dans l'outil de fusion (arabe, hébreu, grec, cyrillique, lettres africaines).
+- 📋 **Images vers PDF et PDF vers images** : ajouter des photos (reçus, documents pris au téléphone) dans l'outil de fusion comme des pages, et à l'inverse exporter chaque page d'un PDF en image.
+- 📋 **Tampon image** : poser un logo ou une signature scannée sur toutes les pages ou seulement sur certaines (la dernière, par exemple).
+- 📋 **Compresser un PDF** : réencoder les images qu'il contient pour alléger les pièces jointes trop lourdes.
 
 ### Autour du renommage
 
@@ -215,6 +218,19 @@ Un onglet à part, « Convertir des images ». On ajoute des images (glisser-dé
 ### Images
 
 - ✅ **Convertir et compresser** : fait, voir « Convertir et compresser des images » plus haut.
+
+### Confidentialité
+
+- 📋 **Effacer les métadonnées** : position GPS et appareil dans les photos converties, auteur et logiciel dans les PDF produits.
+
+### Travail en équipe
+
+- 📋 **Exporter et importer « Mes modèles »** dans un petit fichier, pour partager les mêmes conventions de nommage entre collègues.
+- 📋 **Récapitulatif Excel** de chaque découpe ou renommage : nom produit, pages, ligne d'origine, pour garder une trace ou vérifier.
+
+### Interface
+
+- ✅ **Thème clair, sombre ou système** : trois boutons en haut à droite (soleil, lune, écran). Le choix est gardé d'une visite à l'autre, « Comme l'ordinateur » (par défaut) suit le réglage du système et change avec lui. Le thème sombre est appliqué avant le premier affichage, sans éclair blanc.
 
 ### Plus tard, avec un petit serveur
 

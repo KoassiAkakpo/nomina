@@ -3,6 +3,7 @@ import { BatchRenamePage } from '@/features/batch-rename/BatchRenamePage'
 import { ImageConvertPage } from '@/features/image-convert/ImageConvertPage'
 import { PdfMergePage } from '@/features/pdf-merge/PdfMergePage'
 import { PdfSplitPage } from '@/features/pdf-split/PdfSplitPage'
+import { ThemePicker } from '@/components/ThemePicker'
 import { cn } from '@/lib/utils'
 
 const TOOLS = [
@@ -22,10 +23,11 @@ export default function App() {
     <div className="mx-auto min-h-screen max-w-5xl px-3 py-6 text-foreground sm:px-6 sm:py-10">
       <header className="mb-7 flex items-center gap-3 px-1">
         <img src="/favicon.svg" alt="" className="size-10 shrink-0" />
-        <div>
+        <div className="min-w-0 flex-1">
           <h1 className="text-2xl leading-tight font-bold tracking-tight">Nomina</h1>
           <p className="text-sm text-muted-foreground">Découpe, renomme et range tes fichiers, sans qu’ils quittent ton ordinateur.</p>
         </div>
+        <ThemePicker className="shrink-0 self-start" />
       </header>
 
       {/* Onglets d'intercalaire : l'onglet actif se raccorde à la feuille en dessous. */}
@@ -59,7 +61,7 @@ export default function App() {
         role="tabpanel"
         id={`panel-${tool.id}`}
         aria-labelledby={`tab-${tool.id}`}
-        className="rounded-xl border bg-sheet px-4 py-6 shadow-[0_1px_2px_rgb(31_42_92/0.06),0_8px_24px_-12px_rgb(31_42_92/0.12)] sm:px-8 sm:py-8"
+        className="rounded-xl border bg-sheet px-4 py-6 shadow-[0_1px_2px_var(--sheet-shadow),0_8px_24px_-12px_var(--sheet-shadow)] sm:px-8 sm:py-8"
       >
         <tool.Page />
       </main>
