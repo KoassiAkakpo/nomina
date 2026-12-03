@@ -10,8 +10,8 @@ const files: SourceFile[] = [
   { name: 'IMG_10.jpg', lastModified: day(2) },
 ]
 
-const plan = (template: string, options = {}, reserved?: string[]) =>
-  buildRenamePlan({ files, template, options: { ...DEFAULT_OPTIONS, ...options }, reserved, now: new Date(2026, 11, 2) })
+const plan = (template: string, options = {}, reserved: string[] = []) =>
+  buildRenamePlan({ files, template, options: { ...DEFAULT_OPTIONS, ...options }, existing: reserved.map((path) => ({ path, kind: 'file' as const })), now: new Date(2026, 11, 2) })
 
 describe('sortFiles', () => {
   it('trie par nom en tenant compte des nombres, par date ou dans l’ordre d’ajout', () => {
@@ -78,12 +78,12 @@ describe('buildRenamePlan d’après un fichier Excel', () => {
     { Fichier: 'IMG_8923.jpg', Nom: 'Ndiaye', Prénom: null, 'Nouveau nom': null },
     { Fichier: 'IMG_9999.jpg', Nom: 'Sow', Prénom: 'Aminata', 'Nouveau nom': 'Aminata Sow' },
   ]
-  const excelPlan = (template: string, data = rows, reserved?: string[]) =>
+  const excelPlan = (template: string, data = rows, reserved: string[] = []) =>
     buildRenamePlan({
       files: photos,
       template,
       options: { ...DEFAULT_OPTIONS, sort: 'ajout' },
-      reserved,
+      existing: reserved.map((path) => ({ path, kind: 'file' as const })),
       excel: { rows: data, keyColumn: 'Fichier' },
     })
 
@@ -154,5 +154,56 @@ describe('fichier visé par deux lignes', () => {
     expect(p.ready).toBe(false)
     expect(p.excel?.duplicates).toEqual([{ name: 'a.jpg', rows: [1, 2] }])
     expect(p.items[0]).toMatchObject({ unchanged: true, notInExcel: false })
+  })
+})
+
+describe('buildRenamePlan, rangement dans des dossiers', () => {
+  const folderPlan = (folderTemplate: string, template = '{nom}', existing: { path: string; kind: 'file' | 'directory' }[] = []) =>
+    buildRenamePlan({ files, template, options: { ...DEFAULT_OPTIONS, sort: 'ajout' }, existing, folderTemplate, now: new Date(2026, 11, 2) })
+
+  it('range d’après la date du fichier, en gardant le nom', () => {
+    const p = folderPlan('{datefichier:AAAA}/{datefichier:MM}-{datefichier:JJ}')
+    expect(p.items.map((i) => i.newPath)).toEqual(['2026/11-03/IMG_8961.JPG', '2026/11-01/IMG_8921.jpg', '2026/11-02/IMG_10.jpg'])
+    expect(p.items.every((i) => !i.unchanged)).toBe(true)
+    expect(p.newFolders).toEqual(['2026', '2026/11-03', '2026/11-01', '2026/11-02'])
+    expect(p.ready).toBe(true)
+  })
+
+  it('dédoublonne dans chaque dossier, en tenant compte de ce qu’il contient déjà', () => {
+    const p = folderPlan('Photos', 'Gorée', [
+      { path: 'photos', kind: 'directory' },
+      { path: 'photos/Gorée.jpg', kind: 'file' },
+    ])
+    expect(p.items.map((i) => i.newPath)).toEqual(['photos/Gorée (2).JPG', 'photos/Gorée (3).jpg', 'photos/Gorée (4).jpg'])
+    expect(p.newFolders).toEqual([])
+  })
+
+  it('bloque si un fichier porte déjà le nom du dossier, et signale les erreurs du modèle', () => {
+    expect(folderPlan('notes', '{nom}', [{ path: 'Notes', kind: 'file' }])).toMatchObject({ folderConflicts: ['Notes'], ready: false })
+    expect(folderPlan('{annee').folderError?.position).toBeTypeOf('number')
+    expect(folderPlan('{annee}').unknownVariables).toEqual(['annee'])
+    expect(folderPlan('').ready).toBe(false)
+  })
+
+  it('utilise les colonnes Excel, et un dossier vide laisse le fichier à la racine', () => {
+    const p = buildRenamePlan({
+      files: [
+        { name: 'a.pdf', lastModified: 0 },
+        { name: 'b.pdf', lastModified: 0 },
+        { name: 'c.pdf', lastModified: 0 },
+      ],
+      template: '{Nom}',
+      options: DEFAULT_OPTIONS,
+      folderTemplate: '{Service|maj}',
+      excel: {
+        keyColumn: 'Fichier',
+        rows: [
+          { Fichier: 'a.pdf', Nom: 'Awa', Service: 'Finances' },
+          { Fichier: 'b', Nom: 'Moussa', Service: null },
+        ],
+      },
+    })
+    expect(p.items.map((i) => i.newPath)).toEqual(['FINANCES/Awa.pdf', 'Moussa.pdf', 'c.pdf'])
+    expect(p.items[1].empty).toEqual(['Service'])
   })
 })

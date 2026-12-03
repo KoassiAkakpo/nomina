@@ -1,13 +1,14 @@
 import {
-  dedupeFileNames,
+  compileTemplate,
+  folderSegments,
+  joinPath,
   normalizeKey,
-  parseTemplate,
+  placeFiles,
   renderTemplate,
   sanitizeBaseName,
   splitExtension,
-  TemplateSyntaxError,
+  type ExistingEntry,
   type TemplateVars,
-  type Token,
 } from '@/lib/template'
 import { indexRows, matchingRows, type ExcelIndex, type ExcelSource } from './excel'
 
@@ -47,11 +48,22 @@ export const PRESETS = [
   { label: 'Nettoyer le nom', template: '{nom|sansaccents|min|sansespace:-}' },
 ] as const
 
+/** Modèles de dossiers proposés en un clic. */
+export const FOLDER_PRESETS = [
+  { label: 'Année / mois', template: '{datefichier:AAAA}/{datefichier:MM}' },
+  { label: 'Année', template: '{datefichier:AAAA}' },
+  { label: 'Type de fichier', template: '{ext|maj}' },
+] as const
+
 export interface RenameItem {
   /** Position du fichier dans la liste d'origine. */
   index: number
   oldName: string
   newName: string
+  /** Dossier d'arrivée (« 2026/12 »), « » s'il reste à la racine. */
+  folder: string
+  /** Chemin d'arrivée : dossier et nouveau nom. */
+  newPath: string
   empty: string[]
   deduped: boolean
   unchanged: boolean
@@ -65,6 +77,12 @@ export interface RenamePlan {
   /** Dans l'ordre de numérotation. */
   items: RenameItem[]
   templateError?: { message: string; position?: number }
+  /** Erreur dans le modèle de dossier. */
+  folderError?: { message: string; position?: number }
+  /** Dossiers qui seront créés, chacun avant ses sous-dossiers. */
+  newFolders: string[]
+  /** Dossiers impossibles à créer : un fichier qui reste en place porte déjà ce nom. */
+  folderConflicts: string[]
   unknownVariables: string[]
   changedCount: number
   /** Mode Excel : lignes sans fichier, et noms présents sur plusieurs lignes (qui bloquent). */
@@ -76,8 +94,10 @@ export interface RenamePlanInput {
   files: SourceFile[]
   template: string
   options: RenameOptions
-  /** Noms déjà pris dans le dossier par des fichiers hors du lot. */
-  reserved?: string[]
+  /** Ce qui occupe déjà le dossier, hors des fichiers du lot (sous-dossiers et leur contenu compris). */
+  existing?: ExistingEntry[]
+  /** Ranger les fichiers dans des dossiers d'après ce modèle (« {datefichier:AAAA}/{datefichier:MM} »). Absent : pas de dossiers. */
+  folderTemplate?: string
   /** Renommer d'après un fichier Excel : chaque fichier prend les colonnes de sa ligne. */
   excel?: ExcelSource
   now?: Date
@@ -92,19 +112,10 @@ export function sortFiles(files: SourceFile[], sort: SortOrder): number[] {
   return indices
 }
 
-export function buildRenamePlan({ files, template, options, reserved = [], excel, now = new Date() }: RenamePlanInput): RenamePlan {
-  let tokens: Token[] | undefined
-  let templateError: RenamePlan['templateError']
-  if (!template.trim()) {
-    templateError = { message: 'Le modèle de nom est vide.' }
-  } else {
-    try {
-      tokens = parseTemplate(template)
-    } catch (e) {
-      if (!(e instanceof TemplateSyntaxError)) throw e
-      templateError = { message: e.message, position: e.position }
-    }
-  }
+export function buildRenamePlan({ files, template, options, existing = [], folderTemplate, excel, now = new Date() }: RenamePlanInput): RenamePlan {
+  const { tokens, error: templateError } = compileTemplate(template, 'Le modèle de nom est vide.')
+  const folderCompiled = folderTemplate === undefined ? undefined : compileTemplate(folderTemplate, 'Le modèle de dossier est vide.')
+  const folderTokens = folderCompiled?.tokens
 
   const order = sortFiles(files, options.sort)
   const unknown = new Set<string>()
@@ -120,6 +131,7 @@ export function buildRenamePlan({ files, template, options, reserved = [], excel
     const keep = (flags: { notInExcel?: boolean; blank?: boolean } = {}): Rendered => ({
       index: fileIndex,
       wanted: file.name,
+      folders: [],
       empty: [],
       keep: true,
       ...flags,
@@ -149,24 +161,34 @@ export function buildRenamePlan({ files, template, options, reserved = [], excel
     // En mode Excel, une case vide ne doit pas donner « sans-nom » : le fichier garde son nom.
     const cleaned = stripExtension(output, ext)
     if (excel && !cleaned.trim()) return keep({ blank: true })
-    return { index: fileIndex, wanted: sanitizeBaseName(cleaned) + finalExt, empty, keep: false }
+    let folders: string[] = []
+    if (folderTokens) {
+      const folder = renderTemplate(folderTokens, vars)
+      folder.missing.forEach((m) => unknown.add(m))
+      folder.empty.forEach((e) => empty.includes(e) || empty.push(e))
+      folders = folderSegments(folder.output)
+    }
+    return { index: fileIndex, wanted: sanitizeBaseName(cleaned) + finalExt, folders, empty, keep: false }
   })
 
   // Les fichiers qui gardent leur nom le réservent : aucun autre ne peut le prendre.
-  const kept = rendered.filter((r) => r.keep).map((r) => r.wanted)
-  const toRename = rendered.filter((r) => !r.keep)
-  const deduped = tokens ? dedupeFileNames(toRename.map((r) => r.wanted), [...reserved, ...kept]) : toRename.map((r) => r.wanted)
-  let next = 0
-  const items: RenameItem[] = rendered.map((r) => {
+  const placement = placeFiles(
+    rendered.map((r) => ({ folders: r.folders, name: r.wanted, keep: r.keep || !tokens })),
+    existing,
+  )
+  const items: RenameItem[] = rendered.map((r, i) => {
     const oldName = files[r.index].name
-    const newName = r.keep ? r.wanted : deduped[next++]
+    const { folder, name: newName, deduped } = placement.placed[i]
+    const newPath = joinPath(folder, newName)
     return {
       index: r.index,
       oldName,
       newName,
+      folder,
+      newPath,
       empty: r.empty,
-      deduped: newName !== r.wanted,
-      unchanged: newName === oldName,
+      deduped,
+      unchanged: newPath === oldName,
       notInExcel: r.notInExcel,
       blank: r.blank,
     }
@@ -190,11 +212,16 @@ export function buildRenamePlan({ files, template, options, reserved = [], excel
   return {
     items,
     templateError,
+    folderError: folderCompiled?.error,
+    newFolders: placement.newFolders,
+    folderConflicts: placement.conflicts,
     unknownVariables,
     changedCount,
     excel: excelSummary,
     ready:
       !templateError &&
+      !folderCompiled?.error &&
+      placement.conflicts.length === 0 &&
       unknownVariables.length === 0 &&
       items.length > 0 &&
       (!excelSummary || (excelSummary.duplicates.length === 0 && excelSummary.matchedCount > 0)),
@@ -204,6 +231,8 @@ export function buildRenamePlan({ files, template, options, reserved = [], excel
 interface Rendered {
   index: number
   wanted: string
+  /** Dossiers d'arrivée, déjà nettoyés. */
+  folders: string[]
   empty: string[]
   /** Le fichier garde son nom (absent de l'Excel, nouveau nom vide, ou modèle invalide). */
   keep: boolean

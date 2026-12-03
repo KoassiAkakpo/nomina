@@ -3,15 +3,15 @@ import { formatPageList, matchPages, normalizeText, type PageMatch } from '@/lib
 import { rangesFromBookmarks, type Bookmark, type BookmarkSplit } from '@/lib/pdf/bookmarks'
 import { rangesEvery, rangesForRows, type PageRange } from '@/lib/pdf/ranges'
 import {
-  dedupeFileNames,
+  compileTemplate,
+  folderSegments,
   formatDate,
+  joinPath,
   normalizeKey,
-  parseTemplate,
+  placeFiles,
   renderTemplate,
   sanitizeBaseName,
-  TemplateSyntaxError,
   type TemplateVars,
-  type Token,
 } from '@/lib/template'
 
 /** Variables fournies en plus des colonnes Excel. Une colonne du même nom a la priorité. */
@@ -36,6 +36,10 @@ export interface PlanItem {
   n: number
   range?: PageRange
   fileName: string
+  /** Dossier dans le ZIP (« Finances/2026 »), « » à la racine. */
+  folder: string
+  /** Chemin dans le ZIP : dossier et nom. */
+  path: string
   /** Colonnes utilisées par le modèle mais vides sur cette ligne. */
   empty: string[]
   /** Nom modifié pour éviter un doublon. */
@@ -49,6 +53,7 @@ export interface SplitPlan {
   pagesPerFile?: number
   pagesError?: string
   templateError?: { message: string; position?: number }
+  folderError?: { message: string; position?: number }
   /** Variables du modèle qui ne correspondent à aucune colonne. */
   unknownVariables: string[]
   /** Mode texte : résultat de la recherche des lignes dans les pages. */
@@ -76,6 +81,8 @@ export interface SplitPlanInput {
   rows: Record<string, Cell>[]
   template: string
   assignment?: PageAssignment
+  /** Ranger les fichiers dans des dossiers d'après ce modèle. Absent : tout à la racine du ZIP. */
+  folderTemplate?: string
   now?: Date
 }
 
@@ -84,6 +91,7 @@ export function buildSplitPlan({
   rows,
   template,
   assignment = { mode: 'egal' },
+  folderTemplate,
   now = new Date(),
 }: SplitPlanInput): SplitPlan {
   let ranges: (PageRange | undefined)[] | undefined
@@ -111,42 +119,46 @@ export function buildSplitPlan({
     ranges = match.ranges
   }
 
-  let tokens: Token[] | undefined
-  let templateError: SplitPlan['templateError']
-  if (!template.trim()) {
-    templateError = { message: 'Le modèle de nom est vide.' }
-  } else {
-    try {
-      tokens = parseTemplate(template)
-    } catch (e) {
-      if (!(e instanceof TemplateSyntaxError)) throw e
-      templateError = { message: e.message, position: e.position }
-    }
-  }
+  const { tokens, error: templateError } = compileTemplate(template, 'Le modèle de nom est vide.')
+  const folderCompiled = folderTemplate === undefined ? undefined : compileTemplate(folderTemplate, 'Le modèle de dossier est vide.')
 
   const unknown = new Set<string>()
   const rendered = rows.map((row, i) => {
     const range = ranges?.[i]
-    if (!tokens) return { base: '', empty: [] as string[], range }
-    const { output, missing, empty } = renderTemplate(tokens, withBuiltins(row, i + 1, range, now))
+    if (!tokens) return { base: '', folders: [] as string[], empty: [] as string[], range }
+    const vars = withBuiltins(row, i + 1, range, now)
+    const { output, missing, empty } = renderTemplate(tokens, vars)
     missing.forEach((m) => unknown.add(m))
-    return { base: sanitizeBaseName(output), empty, range }
+    let folders: string[] = []
+    if (folderCompiled?.tokens) {
+      const folder = renderTemplate(folderCompiled.tokens, vars)
+      folder.missing.forEach((m) => unknown.add(m))
+      folder.empty.forEach((e) => empty.includes(e) || empty.push(e))
+      folders = folderSegments(folder.output)
+    }
+    return { base: sanitizeBaseName(output), folders, empty, range }
   })
 
   // Une ligne introuvable ne crée pas de fichier : elle ne doit pas prendre son nom à une autre.
   const notFound = rendered.map((r) => match !== undefined && r.range === undefined)
   const wanted = rendered.map((r) => (tokens ? `${r.base}.pdf` : ''))
-  const deduped = tokens ? dedupeFileNames(wanted.filter((_, i) => !notFound[i])) : []
-  let next = 0
-  const finalNames = wanted.map((name, i) => (notFound[i] || !tokens ? name : deduped[next++]))
-  const items = rendered.map((r, i) => ({
-    n: i + 1,
-    range: r.range,
-    fileName: finalNames[i],
-    empty: r.empty,
-    deduped: finalNames[i] !== wanted[i],
-    notFound: notFound[i],
-  }))
+  const created = rendered.flatMap((_, i) => (tokens && !notFound[i] ? [i] : []))
+  const { placed } = placeFiles(created.map((i) => ({ folders: rendered[i].folders, name: wanted[i] })))
+  const items = rendered.map((r, i) => {
+    const k = created.indexOf(i)
+    const folder = k < 0 ? '' : placed[k].folder
+    const fileName = k < 0 ? wanted[i] : placed[k].name
+    return {
+      n: i + 1,
+      range: r.range,
+      fileName,
+      folder,
+      path: joinPath(folder, fileName),
+      empty: r.empty,
+      deduped: fileName !== wanted[i],
+      notFound: notFound[i],
+    }
+  })
 
   const unknownVariables = [...unknown]
   const first = ranges?.[0]
@@ -156,10 +168,11 @@ export function buildSplitPlan({
     pagesPerFile: assignment.mode === 'egal' && first ? first.end - first.start + 1 : undefined,
     pagesError,
     templateError,
+    folderError: folderCompiled?.error,
     unknownVariables,
     match,
     fileCount,
-    ready: ranges !== undefined && !pagesError && !templateError && unknownVariables.length === 0 && fileCount > 0,
+    ready: ranges !== undefined && !pagesError && !templateError && !folderCompiled?.error && unknownVariables.length === 0 && fileCount > 0,
   }
 }
 

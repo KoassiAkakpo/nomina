@@ -1,4 +1,4 @@
-import { useId, useRef } from 'react'
+import { useId, useRef, type ReactNode } from 'react'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { cn } from '@/lib/utils'
@@ -17,10 +17,14 @@ interface TemplateFieldProps {
   variables: TemplateVariable[]
   extraVariables?: TemplateVariable[]
   error?: string
+  /** Par défaut « Modèle de nom ». */
+  label?: string
+  /** Texte d'aide sous les variables. Par défaut, les filtres et l'extension ajoutée. */
+  hint?: ReactNode
 }
 
 /** Champ de modèle de nom, avec des boutons qui insèrent une variable à l'endroit du curseur. */
-export function TemplateField({ value, onChange, variables, extraVariables = [], error }: TemplateFieldProps) {
+export function TemplateField({ value, onChange, variables, extraVariables = [], error, label = 'Modèle de nom', hint }: TemplateFieldProps) {
   const id = useId()
   const inputRef = useRef<HTMLInputElement>(null)
 
@@ -52,7 +56,7 @@ export function TemplateField({ value, onChange, variables, extraVariables = [],
 
   return (
     <div className="space-y-2">
-      <Label htmlFor={id}>Modèle de nom</Label>
+      <Label htmlFor={id}>{label}</Label>
       <Input
         id={id}
         ref={inputRef}
@@ -69,9 +73,13 @@ export function TemplateField({ value, onChange, variables, extraVariables = [],
         {extraVariables.map((v) => chip(v, true))}
       </div>
       <p className="text-xs text-muted-foreground">
+        {hint ?? (
+          <>
         Filtres : <code>{'{Nom|maj}'}</code> majuscules, <code>|min</code>, <code>|titre</code>, <code>|sansaccents</code>, <code>|sansespace</code> (espaces en _) ou{' '}
         <code>|sansespace:-</code> (espaces en -). L’extension
         est ajoutée automatiquement.
+          </>
+        )}
       </p>
     </div>
   )

@@ -116,6 +116,60 @@ test.describe('renommage sur place (File System Access API)', () => {
     await expect(page.getByText('Renommage annulé')).toBeVisible()
     expect(await listOpfs(page)).toEqual({ 'IMG_1.txt': 'un', 'IMG_2.txt': 'deux', 'Photo 002.txt': '(dossier)', '.DS_Store': 'mac' })
   })
+
+  test('range dans des sous-dossiers, puis l’annulation les supprime', async ({ page }) => {
+    await openTool(page)
+    await page.getByRole('button', { name: 'Choisir un dossier' }).click()
+    await expect(page.getByText(/Dossier .*: 2 fichiers/)).toBeVisible()
+
+    await page.getByLabel('Modèle de nom').fill('{nom}')
+    await page.getByLabel('Ranger dans des dossiers').check()
+    await page.getByLabel('Modèle de dossier').fill('Rangé/{nom|sansespace:-}')
+    await expect(page.getByText('2 fichiers à renommer, 3 dossiers à créer.')).toBeVisible()
+    await expect(page.getByRole('row', { name: /IMG_1\.txt.*Rangé\/IMG_1\/IMG_1\.txt/ })).toBeVisible()
+
+    await page.getByRole('button', { name: 'Renommer 2 fichiers' }).click()
+    await expect(page.getByText('2 fichiers renommés')).toBeVisible()
+    const tree = (page: Page) =>
+      page.evaluate(async () => {
+        const out: string[] = []
+        const walk = async (dir: FileSystemDirectoryHandle, prefix: string) => {
+          for await (const [name, entry] of dir.entries()) {
+            out.push(prefix + name + (entry.kind === 'directory' ? '/' : ''))
+            if (entry.kind === 'directory') await walk(entry as FileSystemDirectoryHandle, `${prefix}${name}/`)
+          }
+        }
+        await walk(await navigator.storage.getDirectory(), '')
+        return out.sort()
+      })
+    expect(await tree(page)).toEqual([
+      '.DS_Store',
+      'Photo 002.txt/',
+      'Rangé/',
+      'Rangé/IMG_1/',
+      'Rangé/IMG_1/IMG_1.txt',
+      'Rangé/IMG_2/',
+      'Rangé/IMG_2/IMG_2.txt',
+    ])
+
+    await page.getByRole('button', { name: 'Annuler le renommage' }).click()
+    await expect(page.getByText('Renommage annulé')).toBeVisible()
+    expect(await tree(page)).toEqual(['.DS_Store', 'IMG_1.txt', 'IMG_2.txt', 'Photo 002.txt/'])
+  })
+})
+
+test('range les fichiers du ZIP dans des dossiers', async ({ page }) => {
+  await openTool(page)
+  await page.getByLabel('Ajouter des fichiers').setInputFiles([file('a.pdf', 'a'), file('b.JPG', 'b'), file('c.jpg', 'c')])
+  await page.getByLabel('Modèle de nom').fill('{nom}')
+  await page.getByLabel('Ranger dans des dossiers').check()
+  await page.getByRole('button', { name: 'Type de fichier' }).click()
+  await expect(page.getByLabel('Modèle de dossier')).toHaveValue('{ext|maj}')
+
+  const downloadPromise = page.waitForEvent('download')
+  await page.getByRole('button', { name: 'Télécharger le ZIP (3 fichiers)' }).click()
+  const files = unzipSync(new Uint8Array(await readFile(await (await downloadPromise).path())))
+  expect(Object.keys(files).sort()).toEqual(['JPG/b.JPG', 'JPG/c.jpg', 'PDF/a.pdf'])
 })
 
 test('renomme d’après un fichier Excel', async ({ page }) => {

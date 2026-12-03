@@ -1,6 +1,7 @@
 import { AlertTriangle, CheckCircle2, Download, FileDown, FileSpreadsheet, FolderOpen, FolderUp, Loader2, PenLine, Trash2, Undo2, Upload } from 'lucide-react'
 import { useMemo, useState, type DragEvent, type ReactNode } from 'react'
 import { FileDropZone } from '@/components/FileDropZone'
+import { FolderField } from '@/components/FolderField'
 import { SheetSelect } from '@/components/SheetSelect'
 import { Step } from '@/components/Step'
 import { TemplateField } from '@/components/TemplateField'
@@ -11,12 +12,19 @@ import { Label } from '@/components/ui/label'
 import type { Sheet } from '@/lib/excel/read'
 import { plural } from '@/lib/format'
 import { applyRenames, RenameError, renameLogCsv, type RenameOp } from '@/lib/rename/apply'
-import { isIgnoredFile } from '@/lib/template'
+import { isIgnoredFile, type ExistingEntry } from '@/lib/template'
 import { cn } from '@/lib/utils'
 import { zipLazy } from '@/lib/zip'
 import { downloadBlob } from '@/platform/download'
-import { directoryTarget, listDirectory, pickDirectory, supportsDirectoryAccess, type DirectoryListing } from '@/platform/fs-access'
-import { BUILTIN_VARIABLES, buildRenamePlan, DEFAULT_OPTIONS, PRESETS, type RenameOptions, type SortOrder } from './plan'
+import {
+  directoryTarget,
+  listDirectory,
+  pickDirectory,
+  removeEmptyFolders,
+  supportsDirectoryAccess,
+  type DirectoryListing,
+} from '@/platform/fs-access'
+import { BUILTIN_VARIABLES, buildRenamePlan, DEFAULT_OPTIONS, FOLDER_PRESETS, PRESETS, type RenameOptions, type SortOrder } from './plan'
 import { defaultExcelTemplate, guessKeyColumn } from './excel'
 import { RenameTable } from './RenameTable'
 
@@ -25,12 +33,12 @@ type Source = { kind: 'directory'; listing: DirectoryListing } | { kind: 'files'
 type Run =
   | { status: 'idle' }
   | { status: 'running'; label: string; done: number; total: number }
-  | { status: 'renamed'; ops: RenameOp[]; undone: boolean }
+  | { status: 'renamed'; ops: RenameOp[]; undone: boolean; newFolders: string[] }
   | { status: 'error'; message: string; stranded?: { original: string; current: string }[] }
 
 // Références stables, pour ne pas recalculer l'aperçu à chaque rendu.
 const NO_FILES: File[] = []
-const NO_NAMES: string[] = []
+const NO_ENTRIES: ExistingEntry[] = []
 
 const SORT_LABELS: Record<SortOrder, string> = { nom: 'Nom', date: 'Date de modification', ajout: 'Ordre d’ajout' }
 
@@ -60,9 +68,11 @@ export function BatchRenamePage() {
   const [keyColumn, setKeyColumn] = useState<string>()
   const [excelTemplate, setExcelTemplate] = useState('')
   const [excelTemplateTouched, setExcelTemplateTouched] = useState(false)
+  const [foldersOn, setFoldersOn] = useState(false)
+  const [folderTemplate, setFolderTemplate] = useState<string>(FOLDER_PRESETS[0].template)
 
   const files = source?.kind === 'directory' ? source.listing.files : (source?.files ?? NO_FILES)
-  const reserved = source?.kind === 'directory' ? source.listing.reserved : NO_NAMES
+  const existing = source?.kind === 'directory' ? source.listing.existing : NO_ENTRIES
   const sheet = workbook?.sheets[sheetIndex]
   const excel = useMemo(
     () => (naming === 'excel' && sheet && keyColumn ? { rows: sheet.rows, keyColumn } : undefined),
@@ -70,8 +80,8 @@ export function BatchRenamePage() {
   )
   const activeTemplate = naming === 'excel' ? excelTemplate : template
   const plan = useMemo(
-    () => buildRenamePlan({ files, template: activeTemplate, options, reserved, excel }),
-    [files, activeTemplate, options, reserved, excel],
+    () => buildRenamePlan({ files, template: activeTemplate, options, existing, excel, folderTemplate: foldersOn ? folderTemplate : undefined }),
+    [files, activeTemplate, options, existing, excel, foldersOn, folderTemplate],
   )
   // En mode Excel, l'aperçu attend le fichier Excel.
   const showPlan = naming === 'modele' || Boolean(excel)
@@ -129,9 +139,13 @@ export function BatchRenamePage() {
     }
   }
 
-  const ops = (): RenameOp[] => plan.items.map((i) => ({ from: i.oldName, to: i.newName }))
+  const ops = (): RenameOp[] => plan.items.map((i) => ({ from: i.oldName, to: i.newPath }))
 
-  const renameInPlace = async (batch: RenameOp[], label: string, undo: boolean) => {
+  /**
+   * `newFolders` : dossiers créés par ce renommage (ou par celui qu'on annule). Ils sont supprimés
+   * s'ils restent vides, après une annulation ou un échec.
+   */
+  const renameInPlace = async (batch: RenameOp[], label: string, undo: boolean, newFolders: string[]) => {
     if (source?.kind !== 'directory') return
     const { handle } = source.listing
     setRun({ status: 'running', label, done: 0, total: batch.length * 2 })
@@ -139,8 +153,10 @@ export function BatchRenamePage() {
       const applied = await applyRenames(directoryTarget(handle), batch, {
         onProgress: (done, total) => setRun({ status: 'running', label, done, total }),
       })
-      setRun({ status: 'renamed', ops: undo ? batch.map(({ from, to }) => ({ from: to, to: from })) : applied, undone: undo })
+      if (undo) await removeEmptyFolders(handle, newFolders)
+      setRun({ status: 'renamed', ops: undo ? batch.map(({ from, to }) => ({ from: to, to: from })) : applied, undone: undo, newFolders })
     } catch (e) {
+      await removeEmptyFolders(handle, newFolders)
       setRun(
         e instanceof RenameError
           ? { status: 'error', message: e.message, stranded: e.stranded }
@@ -161,7 +177,7 @@ export function BatchRenamePage() {
     setRun({ status: 'running', label, done: 0, total: plan.items.length })
     try {
       const chunks = await zipLazy(
-        plan.items.map((item) => ({ name: item.newName, read: async () => new Uint8Array(await files[item.index].arrayBuffer()) })),
+        plan.items.map((item) => ({ name: item.newPath, read: async () => new Uint8Array(await files[item.index].arrayBuffer()) })),
         (done, total) => setRun({ status: 'running', label, done, total }),
       )
       downloadBlob(new Blob(chunks as Uint8Array<ArrayBuffer>[]), 'fichiers renommés.zip', 'application/zip')
@@ -221,7 +237,7 @@ export function BatchRenamePage() {
               {source.kind === 'directory' ? (
                 <>
                   Dossier <strong>{source.listing.handle.name}</strong> : {plural(files.length, 'fichier')}
-                  {source.listing.reserved.length > 0 && (
+                  {source.listing.existing.length > 0 && (
                     <span className="text-muted-foreground"> (sous-dossiers et fichiers cachés laissés de côté)</span>
                   )}
                 </>
@@ -365,6 +381,21 @@ export function BatchRenamePage() {
               <input type="checkbox" checked={options.lowercaseExt} onChange={(e) => setOption('lowercaseExt', e.target.checked)} />
               Mettre l’extension en minuscules (.JPG devient .jpg)
             </label>
+
+            <FolderField
+              enabled={foldersOn}
+              onToggle={setFoldersOn}
+              value={folderTemplate}
+              onChange={setFolderTemplate}
+              presets={FOLDER_PRESETS}
+              variables={
+                naming === 'excel' && sheet
+                  ? sheet.columns.map((c) => ({ insert: `{${c}}`, label: c, title: `Colonne « ${c} »` }))
+                  : BUILTIN_VARIABLES.map((v) => ({ insert: v.insert, title: v.title }))
+              }
+              extraVariables={naming === 'excel' && sheet ? BUILTIN_VARIABLES.map((v) => ({ insert: v.insert, title: v.title })) : undefined}
+              error={plan.folderError?.message}
+            />
           </Step>
 
           {showPlan && (
@@ -380,11 +411,22 @@ export function BatchRenamePage() {
               </Alert>
             )}
             {plan.excel && <ExcelSummary excel={plan.excel} total={plan.items.length} />}
+            {plan.folderConflicts.length > 0 && (
+              <Alert variant="destructive">
+                <AlertTriangle />
+                <AlertTitle>Un fichier porte déjà le nom d’un dossier</AlertTitle>
+                <AlertDescription>
+                  {plan.folderConflicts.map((c) => `« ${c} »`).join(', ')} : impossible de créer un dossier de ce nom au même endroit.
+                  Change le modèle de dossier, ou renomme ce fichier.
+                </AlertDescription>
+              </Alert>
+            )}
             {!plan.templateError && (
               <>
                 <p className="text-sm">
                   {plural(plan.changedCount, 'fichier')} à renommer
-                  {plan.items.length > plan.changedCount && `, ${plan.items.length - plan.changedCount} inchangé${plan.items.length - plan.changedCount > 1 ? 's' : ''}`}.
+                  {plan.items.length > plan.changedCount && `, ${plan.items.length - plan.changedCount} inchangé${plan.items.length - plan.changedCount > 1 ? 's' : ''}`}
+                  {plan.newFolders.length > 0 && `, ${plural(plan.newFolders.length, 'dossier')} à créer`}.
                 </p>
                 <RenameTable items={plan.items} />
               </>
@@ -392,7 +434,7 @@ export function BatchRenamePage() {
 
             <div className="flex flex-wrap items-center gap-3">
               {source.kind === 'directory' ? (
-                <Button onClick={() => renameInPlace(ops(), 'Renommage en cours…', false)} disabled={!plan.ready || plan.changedCount === 0 || busy}>
+                <Button onClick={() => renameInPlace(ops(), 'Renommage en cours…', false, plan.newFolders)} disabled={!plan.ready || plan.changedCount === 0 || busy}>
                   {busy ? <Loader2 className="animate-spin" /> : <PenLine />}
                   {busy ? `${run.label} ${run.done}/${run.total}` : `Renommer ${plural(plan.changedCount, 'fichier')}`}
                 </Button>
@@ -404,50 +446,52 @@ export function BatchRenamePage() {
               )}
             </div>
 
-            {run.status === 'renamed' && (
-              <Alert>
-                <CheckCircle2 />
-                <AlertTitle>
-                  {run.undone ? 'Renommage annulé' : `${plural(run.ops.length, 'fichier')} renommé${run.ops.length > 1 ? 's' : ''}`}
-                </AlertTitle>
-                <AlertDescription>
-                  <div className="mt-2 flex flex-wrap gap-2">
-                    {!run.undone && (
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        onClick={() => renameInPlace(run.ops.map(({ from, to }) => ({ from: to, to: from })), 'Annulation…', true)}
-                      >
-                        <Undo2 /> Annuler le renommage
-                      </Button>
-                    )}
-                    <Button variant="outline" size="sm" onClick={() => downloadLog(run.ops)}>
-                      <FileDown /> Télécharger le journal (CSV)
-                    </Button>
-                  </div>
-                </AlertDescription>
-              </Alert>
-            )}
-            {run.status === 'error' && (
-              <Alert variant="destructive">
-                <AlertTitle>Ça n’a pas marché</AlertTitle>
-                <AlertDescription>
-                  <p>{run.message}</p>
-                  {run.stranded && run.stranded.length > 0 && (
-                    <ul className="mt-1 list-disc pl-5">
-                      {run.stranded.map((s) => (
-                        <li key={s.original}>
-                          « {s.current} » devrait s’appeler « {s.original} »
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </AlertDescription>
-              </Alert>
-            )}
           </Step>
           )}
         </>
+      )}
+
+      {/* Hors des étapes : quand tous les fichiers ont été rangés dans des sous-dossiers, la liste est vide mais on doit pouvoir annuler. */}
+      {run.status === 'renamed' && (
+        <Alert>
+          <CheckCircle2 />
+          <AlertTitle>
+            {run.undone ? 'Renommage annulé' : `${plural(run.ops.length, 'fichier')} renommé${run.ops.length > 1 ? 's' : ''}`}
+          </AlertTitle>
+          <AlertDescription>
+            <div className="mt-2 flex flex-wrap gap-2">
+              {!run.undone && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => renameInPlace(run.ops.map(({ from, to }) => ({ from: to, to: from })), 'Annulation…', true, run.newFolders)}
+                >
+                  <Undo2 /> Annuler le renommage
+                </Button>
+              )}
+              <Button variant="outline" size="sm" onClick={() => downloadLog(run.ops)}>
+                <FileDown /> Télécharger le journal (CSV)
+              </Button>
+            </div>
+          </AlertDescription>
+        </Alert>
+      )}
+      {run.status === 'error' && (
+        <Alert variant="destructive">
+          <AlertTitle>Ça n’a pas marché</AlertTitle>
+          <AlertDescription>
+            <p>{run.message}</p>
+            {run.stranded && run.stranded.length > 0 && (
+              <ul className="mt-1 list-disc pl-5">
+                {run.stranded.map((s) => (
+                  <li key={s.original}>
+                    « {s.current} » devrait s’appeler « {s.original} »
+                  </li>
+                ))}
+              </ul>
+            )}
+          </AlertDescription>
+        </Alert>
       )}
     </div>
   )

@@ -21,7 +21,10 @@ export function PlanTable({ items, numberLabel = 'Ligne' }: { items: PlanItem[];
               <TableCell className="text-muted-foreground">
                 {item.range ? (item.range.start === item.range.end ? item.range.start : `${item.range.start}–${item.range.end}`) : item.notFound ? 'aucune' : '?'}
               </TableCell>
-              <TableCell className="font-mono text-xs">{item.fileName}</TableCell>
+              <TableCell className="font-mono text-xs">
+                {item.folder && <span className="text-muted-foreground">{item.folder}/</span>}
+                {item.fileName}
+              </TableCell>
               <TableCell className="space-x-1 whitespace-normal">
                 {item.empty.length > 0 && (
                   <Badge variant="outline" className="border-amber-400 text-amber-700">

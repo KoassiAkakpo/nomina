@@ -123,6 +123,18 @@ test('signale une colonne inconnue', async ({ page }) => {
   await expect(page.getByRole('button', { name: /Télécharger le ZIP/ })).toBeDisabled()
 })
 
+test('range les PDF dans un dossier par colonne', async ({ page }) => {
+  await upload(page, 3)
+  await page.getByLabel('Modèle de nom').fill('{Prénom}')
+  await page.getByLabel('Ranger dans des dossiers').check()
+  await expect(page.getByLabel('Modèle de dossier')).toHaveValue('{Nom}')
+  await page.getByLabel('Modèle de dossier').fill('Attestations/{Nom|maj}')
+  await expect(page.getByRole('cell', { name: 'Attestations/BA/Awa.pdf' })).toBeVisible()
+
+  const files = await unzipDownload(page, /Télécharger le ZIP \(3 fichiers\)/)
+  expect(Object.keys(files).sort()).toEqual(['Attestations/BA/Awa.pdf', 'Attestations/DIOP/Moussa.pdf', 'Attestations/NDIAYE/Fatou.pdf'])
+})
+
 test('refuse un fichier qui n’est pas un PDF', async ({ page }) => {
   await page.goto('/')
   await page.getByLabel('Fichier PDF').setInputFiles({ name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('bonjour') })

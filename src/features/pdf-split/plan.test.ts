@@ -158,3 +158,24 @@ describe('découpes sans Excel', () => {
     expect(defaultBookmarkTemplate(120)).toBe('{n:000} {signet}')
   })
 })
+
+describe('buildSplitPlan, rangement dans des dossiers', () => {
+  const rows = [
+    { Nom: 'Diop', Service: 'Finances' },
+    { Nom: 'Diop', Service: 'Finances' },
+    { Nom: 'Diop', Service: 'Programmes' },
+    { Nom: 'Ba', Service: null },
+  ]
+
+  it('range chaque fichier dans le dossier de sa colonne, et dédoublonne par dossier', () => {
+    const p = buildSplitPlan({ pageCount: 4, rows, template: '{Nom}', folderTemplate: '{Service}' })
+    expect(p.items.map((i) => i.path)).toEqual(['Finances/Diop.pdf', 'Finances/Diop (2).pdf', 'Programmes/Diop.pdf', 'Ba.pdf'])
+    expect(p.items[3].empty).toEqual(['Service'])
+    expect(p.ready).toBe(true)
+  })
+
+  it('bloque sur une erreur ou une variable inconnue dans le modèle de dossier', () => {
+    expect(buildSplitPlan({ pageCount: 4, rows, template: '{Nom}', folderTemplate: '{Service' })).toMatchObject({ ready: false })
+    expect(buildSplitPlan({ pageCount: 4, rows, template: '{Nom}', folderTemplate: '{Ville}' }).unknownVariables).toEqual(['Ville'])
+  })
+})

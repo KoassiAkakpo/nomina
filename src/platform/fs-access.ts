@@ -1,4 +1,4 @@
-import { isIgnoredFile } from '@/lib/template'
+import { isIgnoredFile, type ExistingEntry } from '@/lib/template'
 import type { RenameTarget } from '@/lib/rename/apply'
 
 // Parties de la File System Access API absentes des types DOM de TypeScript (non standard, Chromium seulement).
@@ -7,7 +7,7 @@ declare global {
     showDirectoryPicker?: (options?: { mode?: 'read' | 'readwrite'; id?: string }) => Promise<FileSystemDirectoryHandle>
   }
   interface FileSystemFileHandle {
-    move?: (newName: string) => Promise<void>
+    move?: ((newName: string) => Promise<void>) & ((parent: FileSystemDirectoryHandle, newName: string) => Promise<void>)
   }
 }
 
@@ -20,8 +20,8 @@ export interface DirectoryListing {
   handle: FileSystemDirectoryHandle
   /** Fichiers à renommer (premier niveau, sans fichiers cachés ni système). */
   files: File[]
-  /** Noms déjà pris dans le dossier par des sous-dossiers et fichiers ignorés. */
-  reserved: string[]
+  /** Tout le reste : sous-dossiers (avec leur contenu), fichiers cachés et système. */
+  existing: ExistingEntry[]
 }
 
 /** Ouvre le sélecteur de dossier. Renvoie undefined si l'utilisateur annule. */
@@ -37,36 +37,80 @@ export async function pickDirectory(): Promise<DirectoryListing | undefined> {
 
 export async function listDirectory(handle: FileSystemDirectoryHandle): Promise<DirectoryListing> {
   const files: File[] = []
-  const reserved: string[] = []
+  const existing: ExistingEntry[] = []
   for await (const [name, entry] of handle.entries()) {
     if (entry.kind === 'file' && !isIgnoredFile(name)) files.push(await entry.getFile())
-    else reserved.push(name)
+    else existing.push({ path: name, kind: entry.kind })
+    // Le contenu des sous-dossiers compte pour éviter les doublons quand on y range des fichiers.
+    if (entry.kind === 'directory' && !isIgnoredFile(name)) await listNames(entry, name, existing)
   }
-  return { handle, files, reserved }
+  return { handle, files, existing }
+}
+
+/** Noms seulement (sans ouvrir les fichiers), sous-dossiers compris, sauf les dossiers cachés. */
+async function listNames(dir: FileSystemDirectoryHandle, prefix: string, out: ExistingEntry[]) {
+  for await (const [name, entry] of dir.entries()) {
+    const path = `${prefix}/${name}`
+    out.push({ path, kind: entry.kind })
+    if (entry.kind === 'directory' && !isIgnoredFile(name)) await listNames(entry, path, out)
+  }
+}
+
+/** Sépare « 2026/12/photo.jpg » en dossiers et nom. */
+function splitPath(path: string): { folders: string[]; name: string } {
+  const parts = path.split('/')
+  return { folders: parts.slice(0, -1), name: parts[parts.length - 1] }
+}
+
+async function resolveFolder(root: FileSystemDirectoryHandle, folders: string[], create: boolean): Promise<FileSystemDirectoryHandle> {
+  let dir = root
+  for (const folder of folders) dir = await dir.getDirectoryHandle(folder, { create })
+  return dir
 }
 
 /**
- * Cible de renommage pour un dossier. Utilise move() quand le navigateur le permet, sinon
- * copie le fichier sous le nouveau nom puis supprime l'ancien (plus lent, et la date de
+ * Supprime les dossiers s'ils sont vides, les plus profonds d'abord (après une annulation, par exemple).
+ * Un dossier qui contient encore quelque chose est laissé en place.
+ */
+export async function removeEmptyFolders(root: FileSystemDirectoryHandle, folders: string[]) {
+  for (const path of [...folders].sort((a, b) => b.split('/').length - a.split('/').length)) {
+    const { folders: parents, name } = splitPath(path)
+    try {
+      await (await resolveFolder(root, parents, false)).removeEntry(name)
+    } catch {
+      // Pas vide, ou déjà supprimé.
+    }
+  }
+}
+
+/**
+ * Cible de renommage pour un dossier. Les noms sont des chemins relatifs (« 2026/12/photo.jpg ») :
+ * les sous-dossiers d'arrivée sont créés au besoin. Utilise move() quand le navigateur le permet,
+ * sinon copie le fichier sous le nouveau nom puis supprime l'ancien (plus lent, et la date de
  * modification devient celle du renommage).
  */
-export function directoryTarget(dir: FileSystemDirectoryHandle): RenameTarget {
+export function directoryTarget(root: FileSystemDirectoryHandle): RenameTarget {
   return {
     async rename(from, to) {
-      const handle = await dir.getFileHandle(from)
-      if (await exists(dir, to)) {
+      const source = splitPath(from)
+      const target = splitPath(to)
+      const fromDir = await resolveFolder(root, source.folders, false)
+      const toDir = await resolveFolder(root, target.folders, true)
+      const handle = await fromDir.getFileHandle(source.name)
+      const sameFolder = from.toLowerCase().slice(0, -source.name.length) === to.toLowerCase().slice(0, -target.name.length)
+      if (await exists(toDir, target.name)) {
         // move() écraserait le fichier existant sans prévenir.
-        if (from.toLowerCase() !== to.toLowerCase()) throw new Error(`« ${to} » existe déjà dans le dossier.`)
+        if (!sameFolder || source.name.toLowerCase() !== target.name.toLowerCase()) throw new Error(`« ${to} » existe déjà dans le dossier.`)
       }
       if (handle.move) {
         try {
-          await handle.move(to)
+          await (sameFolder ? handle.move(target.name) : handle.move(toDir, target.name))
           return
         } catch (e) {
           if (!(e instanceof DOMException && ['NotSupportedError', 'InvalidModificationError'].includes(e.name))) throw e
         }
       }
-      await copyThenDelete(dir, handle, from, to)
+      await copyThenDelete(fromDir, handle, source.name, toDir, target.name)
     },
   }
 }
@@ -82,14 +126,20 @@ async function exists(dir: FileSystemDirectoryHandle, name: string): Promise<boo
   }
 }
 
-async function copyThenDelete(dir: FileSystemDirectoryHandle, source: FileSystemFileHandle, from: string, to: string) {
-  const target = await dir.getFileHandle(to, { create: true })
+async function copyThenDelete(
+  fromDir: FileSystemDirectoryHandle,
+  source: FileSystemFileHandle,
+  from: string,
+  toDir: FileSystemDirectoryHandle,
+  to: string,
+) {
+  const target = await toDir.getFileHandle(to, { create: true })
   const writable = await target.createWritable()
   try {
     await (await source.getFile()).stream().pipeTo(writable)
   } catch (e) {
-    await dir.removeEntry(to).catch(() => {})
+    await toDir.removeEntry(to).catch(() => {})
     throw e
   }
-  await dir.removeEntry(from)
+  await fromDir.removeEntry(from)
 }

@@ -4,6 +4,7 @@ import { useMemo, useRef, useState } from 'react'
 import { FileDropZone } from '@/components/FileDropZone'
 import { SheetSelect } from '@/components/SheetSelect'
 import { Step } from '@/components/Step'
+import { FolderField } from '@/components/FolderField'
 import { TemplateField, type TemplateVariable } from '@/components/TemplateField'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
@@ -82,6 +83,9 @@ export function PdfSplitPage() {
   // Un modèle par source. Tant qu'on n'y a pas touché, c'est le modèle proposé qui s'applique.
   const [templates, setTemplates] = useState<Partial<Record<Source, string>>>({})
   const [generation, setGeneration] = useState<Generation>({ status: 'idle' })
+  const [foldersOn, setFoldersOn] = useState(false)
+  // Modèle de dossier : tant qu'on n'y a pas touché, la première colonne (ou le nom du PDF sans Excel).
+  const [folderTemplateEdited, setFolderTemplate] = useState<string>()
 
   // Lectures faites par pdf.js, seulement quand le mode choisi en a besoin, et une fois par PDF.
   const texts = useJob<string[]>()
@@ -175,16 +179,18 @@ export function PdfSplitPage() {
     signets: defaultBookmarkTemplate(fixed?.rows.length ?? 0),
   }
   const template = templates[source] ?? defaults[source]
+  const folderTemplate = folderTemplateEdited ?? (source === 'excel' && sheet?.columns[0] ? `{${sheet.columns[0]}}` : '{nom}')
+  const activeFolder = foldersOn ? folderTemplate : undefined
 
   const pageTexts = texts.value
   const plan = useMemo(() => {
     if (source === 'excel') {
       if (!sheet) return undefined
       const assignment: PageAssignment = mode === 'egal' ? { mode } : { mode, columns: matchColumns, pageTexts }
-      return buildSplitPlan({ pageCount: pdf?.pageCount, rows: sheet.rows, template, assignment })
+      return buildSplitPlan({ pageCount: pdf?.pageCount, rows: sheet.rows, template, assignment, folderTemplate: activeFolder })
     }
-    return fixed && buildSplitPlan({ rows: fixed.rows, template, assignment: fixed.assignment })
-  }, [source, sheet, mode, matchColumns, pageTexts, pdf?.pageCount, template, fixed])
+    return fixed && buildSplitPlan({ rows: fixed.rows, template, assignment: fixed.assignment, folderTemplate: activeFolder })
+  }, [source, sheet, mode, matchColumns, pageTexts, pdf?.pageCount, template, fixed, activeFolder])
 
   const toggleColumn = (column: string) =>
     setMatchColumns((cols) => (cols.includes(column) ? cols.filter((c) => c !== column) : [...cols, column]))
@@ -197,7 +203,7 @@ export function PdfSplitPage() {
       const zip = await pdfWorker().splitToZip(
         pdf.bytes,
         items.map((i) => i.range!),
-        items.map((i) => i.fileName),
+        items.map((i) => i.path),
         proxy((done: number, total: number) => setGeneration({ status: 'running', done, total })),
       )
       downloadBlob(zip as Uint8Array<ArrayBuffer>, `${pdfName} - découpé.zip`, 'application/zip')
@@ -321,6 +327,15 @@ export function PdfSplitPage() {
               variables={variables.main}
               extraVariables={variables.extra}
               error={plan.templateError?.message}
+            />
+            <FolderField
+              enabled={foldersOn}
+              onToggle={setFoldersOn}
+              value={folderTemplate}
+              onChange={setFolderTemplate}
+              variables={variables.main}
+              extraVariables={variables.extra}
+              error={plan.folderError?.message}
             />
           </Step>
 

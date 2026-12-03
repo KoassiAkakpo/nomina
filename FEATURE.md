@@ -122,6 +122,19 @@ Règles :
 - Le renommage se fait en deux temps (nom temporaire, puis nom final). Échanger deux noms ou ne changer que la casse marche donc sans souci. Si une étape échoue, tout est remis comme avant.
 - Avec « Ajouter un dossier », les fichiers des sous-dossiers sont tous mis à plat dans le ZIP.
 
+### Ranger dans des dossiers ✅
+
+Une option « Ranger dans des dossiers » dans le renommage et dans la découpe de PDF, avec son propre modèle, à côté du modèle de nom.
+
+- Le modèle utilise les mêmes variables et filtres que le nom. Un `/` crée un sous-dossier : `{datefichier:AAAA}/{datefichier:MM}` range par année puis par mois, `{Service}` crée un dossier par valeur d'une colonne Excel.
+- Exemples en un clic dans le renommage : « Année / mois », « Année », « Type de fichier » (`{ext|maj}`). Dans la découpe, le modèle proposé est la première colonne de l'Excel (ou `{nom}` sans Excel).
+- L'aperçu montre le dossier devant chaque nom, et le nombre de dossiers à créer.
+- Les doublons sont évités dossier par dossier : deux « Diop.pdf » dans deux dossiers différents gardent leur nom.
+- Comme sur macOS et Windows, « Dakar » et « dakar » sont le même dossier : la première orthographe gagne, ou celle du dossier qui existe déjà.
+- Si le modèle ne donne rien pour un fichier (case Excel vide), il reste à la racine. Les niveaux « . » et « .. » sont ignorés : on ne sort jamais du dossier choisi.
+- En ZIP, les dossiers sont dans le ZIP. Directement dans un dossier (Chrome et Edge), les sous-dossiers sont créés, et le contenu des sous-dossiers existants est pris en compte pour éviter d'écraser un fichier. Un fichier qui porte déjà le nom d'un dossier à créer bloque, avec une explication.
+- L'annulation remet les fichiers à la racine et supprime les dossiers créés, s'ils sont vides.
+
 ## Fonctionnalités proposées
 
 ### Autour du PDF
@@ -137,7 +150,7 @@ Règles :
 ### Autour du renommage
 
 - ✅ **Renommer à partir d'un fichier Excel** : fait, dans l'outil de renommage.
-- 📋 **Ranger dans des dossiers selon un modèle**, par exemple `{date:AAAA}/{date:MM}/` ou une colonne Excel.
+- ✅ **Ranger dans des dossiers selon un modèle** : fait, dans le renommage et dans la découpe, voir « Ranger dans des dossiers » plus haut.
 - 🚧 **Historique et annulation** : le journal CSV et l'annulation juste après le renommage sont faits. Reste à pouvoir annuler plus tard, à partir d'un journal CSV réimporté.
 - 📋 **Détecter les doublons** : même contenu, noms différents.
 - 📋 **Modèles sauvegardés** : retrouver ses modèles préférés d'une session à l'autre.
