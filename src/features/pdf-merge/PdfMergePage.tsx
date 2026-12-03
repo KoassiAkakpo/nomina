@@ -1,5 +1,5 @@
 import { proxy } from 'comlink'
-import { ArrowLeft, ArrowRight, Download, FileText, Loader2, RotateCcw, RotateCw, Trash2, Undo2, X } from 'lucide-react'
+import { ArrowLeft, ArrowLeftToLine, ArrowRight, ArrowRightToLine, Download, FileText, Loader2, RotateCcw, RotateCw, Trash2, Undo2, X } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from 'react'
 import { FileDropZone } from '@/components/FileDropZone'
 import { Step } from '@/components/Step'
@@ -18,12 +18,16 @@ import { pdfWorker } from '@/workers/pdf'
 import {
   buildMergePlan,
   checkStamps,
+  clickSelect,
   DEFAULT_STAMPS,
   defaultOutputName,
   movePage,
+  movePages,
+  movePagesToEdge,
   pagesOf,
   resetPages,
   rotatePages,
+  setDeleted,
   toggleDeleted,
   type PageItem,
   type SourceFile,
@@ -196,8 +200,9 @@ export function PdfMergePage() {
               </Button>
             </div>
             <p className="text-sm text-muted-foreground">
-              Glisse une page pour la déplacer, ou utilise les flèches. Une page supprimée reste affichée, barrée, pour pouvoir la
-              remettre.
+              Glisse une page pour la déplacer, ou utilise les flèches. Clique sur des miniatures pour les sélectionner (Maj+clic
+              prend toutes les pages entre deux) : tu peux alors les déplacer, les pivoter ou les supprimer ensemble. Une page
+              supprimée reste affichée, barrée, pour pouvoir la remettre.
             </p>
             <PageGrid pages={pages} thumbs={thumbs} fileNames={fileNames} showFile={files.length > 1} onChange={setPages} />
           </Step>
@@ -252,107 +257,181 @@ function PageGrid({
   showFile: boolean
   onChange: (update: (pages: PageItem[]) => PageItem[]) => void
 }) {
-  const [dragFrom, setDragFrom] = useState<number>()
+  const [dragging, setDragging] = useState<ReadonlySet<string>>(new Set())
   const [dragOver, setDragOver] = useState<number>()
+  const [selection, setSelection] = useState<ReadonlySet<string>>(new Set())
+  const [anchor, setAnchor] = useState<string>()
 
-  // La page déplacée voyage dans le glisser-déposer lui-même : l'état React (dragFrom) ne sert
+  // Seules comptent les pages encore là (un fichier retiré emporte ses pages sélectionnées).
+  const selected = useMemo(() => new Set(pages.filter((p) => selection.has(p.id)).map((p) => p.id)), [pages, selection])
+  const allDeleted = pages.every((p) => !selected.has(p.id) || p.deleted)
+
+  const select = (id: string, shift: boolean) => {
+    setSelection(clickSelect(pages, selected, id, { shift, anchor }))
+    setAnchor(id)
+  }
+  const clear = () => {
+    setSelection(new Set())
+    setAnchor(undefined)
+  }
+
+  // Les pages déplacées voyagent dans le glisser-déposer lui-même : l'état React (dragging) ne sert
   // qu'à l'affichage, et pourrait ne pas être à jour si le dépôt suit de très près le départ.
   const onDrop = (e: DragEvent, to: number) => {
     e.preventDefault()
-    const id = e.dataTransfer.getData(PAGE_MIME)
-    if (id) onChange((p) => movePage(p, p.findIndex((x) => x.id === id), to))
-    setDragFrom(undefined)
+    const raw = e.dataTransfer.getData(PAGE_MIME)
+    if (raw) {
+      const ids = new Set<string>(JSON.parse(raw))
+      onChange((p) => (ids.size === 1 ? movePage(p, p.findIndex((x) => ids.has(x.id)), to) : movePages(p, ids, to)))
+    }
+    setDragging(new Set())
     setDragOver(undefined)
   }
 
   return (
-    <ol className="grid max-h-[40rem] grid-cols-[repeat(auto-fill,minmax(10rem,1fr))] gap-3 overflow-auto rounded-md border p-3" aria-label="Pages">
-      {pages.map((page, pos) => {
-        const source = `${showFile ? `${fileNames.get(page.fileId)}, ` : ''}page ${page.index + 1}`
-        const label = `Position ${pos + 1} : ${source}`
-        return (
-          <li
-            key={page.id}
-            aria-label={label}
-            draggable
-            onDragStart={(e) => {
-              setDragFrom(pos)
-              e.dataTransfer.setData(PAGE_MIME, page.id)
-              e.dataTransfer.effectAllowed = 'move'
-            }}
-            onDragOver={(e) => {
-              e.preventDefault()
-              setDragOver(pos)
-            }}
-            onDragLeave={() => setDragOver((o) => (o === pos ? undefined : o))}
-            onDrop={(e) => onDrop(e, pos)}
-            onDragEnd={() => {
-              setDragFrom(undefined)
-              setDragOver(undefined)
-            }}
-            className={cn(
-              'flex cursor-grab flex-col gap-2 rounded-md border bg-card p-2 text-xs',
-              dragOver === pos && dragFrom !== pos && 'ring-2 ring-primary',
-              dragFrom === pos && 'opacity-50',
-            )}
-          >
-            <div className="relative flex aspect-square items-center justify-center overflow-hidden rounded bg-muted">
-              {/* Le numéro reste en place sous la miniature : retirer l'élément cliqué au moment où la miniature
-                  arrive ferait abandonner un glisser-déposer en cours. */}
-              <span className="text-muted-foreground">{page.index + 1}</span>
-              {thumbs[page.id] && (
-                <img
-                  src={thumbs[page.id]}
-                  alt=""
-                  draggable={false}
-                  className={cn(
-                    'absolute inset-0 m-auto max-h-full max-w-full shadow-sm transition-transform',
-                    page.deleted && 'opacity-30',
-                  )}
-                  style={{ transform: `rotate(${page.rotation}deg)` }}
+    // Échap désélectionne, que le focus soit dans la grille ou sur un bouton de la barre.
+    <div className="space-y-2" onKeyDown={(e) => e.key === 'Escape' && selected.size > 0 && clear()}>
+      <div
+        role="toolbar"
+        aria-label="Sélection"
+        className={cn('flex min-h-9 flex-wrap items-center gap-2 rounded-md px-2 py-1 text-sm', selected.size > 0 && 'bg-label-soft')}
+      >
+        {selected.size === 0 ? (
+          <Button variant="ghost" size="sm" onClick={() => setSelection(new Set(pages.map((p) => p.id)))}>
+            Tout sélectionner
+          </Button>
+        ) : (
+          <>
+            <span className="mr-1 font-medium">
+              {plural(selected.size, 'page')} sélectionnée{selected.size > 1 ? 's' : ''}
+            </span>
+            <Button variant="outline" size="sm" onClick={() => onChange((p) => movePagesToEdge(p, selected, 'debut'))}>
+              <ArrowLeftToLine /> Au début
+            </Button>
+            <Button variant="outline" size="sm" onClick={() => onChange((p) => movePagesToEdge(p, selected, 'fin'))}>
+              <ArrowRightToLine /> À la fin
+            </Button>
+            <Button variant="outline" size="sm" onClick={() => onChange((p) => rotatePages(p, -90, selected))}>
+              <RotateCcw /> Pivoter à gauche
+            </Button>
+            <Button variant="outline" size="sm" onClick={() => onChange((p) => rotatePages(p, 90, selected))}>
+              <RotateCw /> Pivoter à droite
+            </Button>
+            <Button variant="outline" size="sm" onClick={() => onChange((p) => setDeleted(p, selected, !allDeleted))}>
+              {allDeleted ? <Undo2 /> : <Trash2 />} {allDeleted ? 'Remettre' : 'Supprimer'}
+            </Button>
+            <Button variant="ghost" size="sm" onClick={clear}>
+              <X /> Désélectionner
+            </Button>
+          </>
+        )}
+      </div>
+      <ol
+        className="grid max-h-[40rem] grid-cols-[repeat(auto-fill,minmax(10rem,1fr))] gap-3 overflow-auto rounded-md border p-3"
+        aria-label="Pages"
+        >
+        {pages.map((page, pos) => {
+          const source = `${showFile ? `${fileNames.get(page.fileId)}, ` : ''}page ${page.index + 1}`
+          const label = `Position ${pos + 1} : ${source}`
+          return (
+            <li
+              key={page.id}
+              aria-label={label}
+              draggable
+              onDragStart={(e) => {
+                // Glisser une page sélectionnée emporte toute la sélection.
+                const ids = selected.has(page.id) ? [...selected] : [page.id]
+                setDragging(new Set(ids))
+                e.dataTransfer.setData(PAGE_MIME, JSON.stringify(ids))
+                e.dataTransfer.effectAllowed = 'move'
+              }}
+              onDragOver={(e) => {
+                e.preventDefault()
+                setDragOver(pos)
+              }}
+              onDragLeave={() => setDragOver((o) => (o === pos ? undefined : o))}
+              onDrop={(e) => onDrop(e, pos)}
+              onDragEnd={() => {
+                setDragging(new Set())
+                setDragOver(undefined)
+              }}
+              className={cn(
+                'flex cursor-grab flex-col gap-2 rounded-md border bg-card p-2 text-xs select-none',
+                selected.has(page.id) && 'border-primary bg-label-soft',
+                dragOver === pos && !dragging.has(page.id) && 'ring-2 ring-primary',
+                dragging.has(page.id) && 'opacity-50',
+              )}
+            >
+              {/* Un clic sur la miniature fait comme un clic sur la case (la case reste la commande accessible). */}
+              <div
+                className="relative flex aspect-square items-center justify-center overflow-hidden rounded bg-muted"
+                onClick={(e) => select(page.id, e.shiftKey)}
+              >
+                <input
+                  type="checkbox"
+                  aria-label={`Sélectionner (${label})`}
+                  className="absolute top-1.5 left-1.5 z-10"
+                  checked={selected.has(page.id)}
+                  onClick={(e) => e.stopPropagation()}
+                  onChange={(e) => select(page.id, (e.nativeEvent as MouseEvent).shiftKey)}
                 />
-              )}
-              {page.deleted && (
-                <span className="absolute inset-x-0 top-1/2 -translate-y-1/2 bg-destructive/90 py-0.5 text-center font-medium text-white">
-                  Supprimée
+                {/* Le numéro reste en place sous la miniature : retirer l'élément cliqué au moment où la miniature
+                    arrive ferait abandonner un glisser-déposer en cours. */}
+                <span className="text-muted-foreground">{page.index + 1}</span>
+                {thumbs[page.id] && (
+                  <img
+                    src={thumbs[page.id]}
+                    alt=""
+                    draggable={false}
+                    className={cn(
+                      'absolute inset-0 m-auto max-h-full max-w-full shadow-sm transition-transform',
+                      page.deleted && 'opacity-30',
+                    )}
+                    style={{ transform: `rotate(${page.rotation}deg)` }}
+                  />
+                )}
+                {page.deleted && (
+                  <span className="absolute inset-x-0 top-1/2 -translate-y-1/2 bg-destructive/90 py-0.5 text-center font-medium text-white">
+                    Supprimée
+                  </span>
+                )}
+              </div>
+              <div className="flex items-baseline justify-between gap-1">
+                <span className="font-medium">{pos + 1}</span>
+                <span className={cn('truncate text-muted-foreground', page.deleted && 'line-through')} title={source}>
+                  {source}
                 </span>
-              )}
-            </div>
-            <div className="flex items-baseline justify-between gap-1">
-              <span className="font-medium">{pos + 1}</span>
-              <span className={cn('truncate text-muted-foreground', page.deleted && 'line-through')} title={source}>
-                {source}
-              </span>
-            </div>
-            <div className="flex justify-between">
-              <PageButton label={`Déplacer avant (${label})`} disabled={pos === 0} onClick={() => onChange((p) => movePage(p, pos, pos - 1))}>
-                <ArrowLeft />
-              </PageButton>
-              <PageButton label={`Pivoter à gauche (${label})`} onClick={() => onChange((p) => rotatePages(p, -90, page.id))}>
-                <RotateCcw />
-              </PageButton>
-              <PageButton label={`Pivoter à droite (${label})`} onClick={() => onChange((p) => rotatePages(p, 90, page.id))}>
-                <RotateCw />
-              </PageButton>
-              <PageButton
-                label={`${page.deleted ? 'Remettre' : 'Supprimer'} (${label})`}
-                pressed={page.deleted}
-                onClick={() => onChange((p) => toggleDeleted(p, page.id))}
-              >
-                {page.deleted ? <Undo2 /> : <Trash2 />}
-              </PageButton>
-              <PageButton
-                label={`Déplacer après (${label})`}
-                disabled={pos === pages.length - 1}
-                onClick={() => onChange((p) => movePage(p, pos, pos + 1))}
-              >
-                <ArrowRight />
-              </PageButton>
-            </div>
-          </li>
-        )
-      })}
-    </ol>
+              </div>
+              <div className="flex justify-between">
+                <PageButton label={`Déplacer avant (${label})`} disabled={pos === 0} onClick={() => onChange((p) => movePage(p, pos, pos - 1))}>
+                  <ArrowLeft />
+                </PageButton>
+                <PageButton label={`Pivoter à gauche (${label})`} onClick={() => onChange((p) => rotatePages(p, -90, page.id))}>
+                  <RotateCcw />
+                </PageButton>
+                <PageButton label={`Pivoter à droite (${label})`} onClick={() => onChange((p) => rotatePages(p, 90, page.id))}>
+                  <RotateCw />
+                </PageButton>
+                <PageButton
+                  label={`${page.deleted ? 'Remettre' : 'Supprimer'} (${label})`}
+                  pressed={page.deleted}
+                  onClick={() => onChange((p) => toggleDeleted(p, page.id))}
+                >
+                  {page.deleted ? <Undo2 /> : <Trash2 />}
+                </PageButton>
+                <PageButton
+                  label={`Déplacer après (${label})`}
+                  disabled={pos === pages.length - 1}
+                  onClick={() => onChange((p) => movePage(p, pos, pos + 1))}
+                >
+                  <ArrowRight />
+                </PageButton>
+              </div>
+            </li>
+          )
+        })}
+      </ol>
+    </div>
   )
 }
 

@@ -38,13 +38,75 @@ export function movePage(pages: PageItem[], from: number, to: number): PageItem[
   return next
 }
 
-/** Tourne une page (ou toutes si `id` est absent) d'un quart de tour : +90 à droite, -90 à gauche. */
-export function rotatePages(pages: PageItem[], delta: 90 | -90, id?: string): PageItem[] {
-  return pages.map((p) => (id === undefined || p.id === id ? { ...p, rotation: (p.rotation + delta + 360) % 360 } : p))
+/**
+ * Déplace les pages `ids` d'un bloc, dans leur ordre actuel, à la place de la page en position `to` :
+ * juste après elle si le bloc vient d'avant, juste avant sinon (comme `movePage` pour une seule page).
+ * Déposer sur une page du bloc ne change rien.
+ */
+export function movePages(pages: PageItem[], ids: ReadonlySet<string>, to: number): PageItem[] {
+  if (to < 0 || to >= pages.length || ids.has(pages[to].id)) return pages
+  const first = pages.findIndex((p) => ids.has(p.id))
+  if (first < 0) return pages
+  const block = pages.filter((p) => ids.has(p.id))
+  const rest = pages.filter((p) => !ids.has(p.id))
+  const at = rest.indexOf(pages[to]) + (first < to ? 1 : 0)
+  return [...rest.slice(0, at), ...block, ...rest.slice(at)]
+}
+
+/** Met les pages `ids` au début ou à la fin, d'un bloc, dans leur ordre actuel. */
+export function movePagesToEdge(pages: PageItem[], ids: ReadonlySet<string>, edge: 'debut' | 'fin'): PageItem[] {
+  const block = pages.filter((p) => ids.has(p.id))
+  const rest = pages.filter((p) => !ids.has(p.id))
+  return edge === 'debut' ? [...block, ...rest] : [...rest, ...block]
+}
+
+/** Ce qui est visé : une page (son id), plusieurs (un ensemble d'id), ou toutes (absent). */
+type Target = string | ReadonlySet<string> | undefined
+
+function targets(which: Target, id: string): boolean {
+  return which === undefined || (typeof which === 'string' ? which === id : which.has(id))
+}
+
+/** Tourne des pages d'un quart de tour : +90 à droite, -90 à gauche. */
+export function rotatePages(pages: PageItem[], delta: 90 | -90, which?: Target): PageItem[] {
+  return pages.map((p) => (targets(which, p.id) ? { ...p, rotation: (p.rotation + delta + 360) % 360 } : p))
 }
 
 export function toggleDeleted(pages: PageItem[], id: string): PageItem[] {
   return pages.map((p) => (p.id === id ? { ...p, deleted: !p.deleted } : p))
+}
+
+/** Supprime (ou remet) toutes les pages visées. */
+export function setDeleted(pages: PageItem[], which: Target, deleted: boolean): PageItem[] {
+  return pages.map((p) => (targets(which, p.id) && p.deleted !== deleted ? { ...p, deleted } : p))
+}
+
+/**
+ * Sélection au clic. Un clic simple ajoute ou retire la page. Avec Maj, toutes les pages entre la
+ * dernière cliquée (`anchor`) et celle-ci prennent l'état de la dernière cliquée, comme dans un
+ * gestionnaire de fichiers. Renvoie la nouvelle sélection.
+ */
+export function clickSelect(
+  pages: PageItem[],
+  selection: ReadonlySet<string>,
+  id: string,
+  { shift, anchor }: { shift: boolean; anchor?: string },
+): Set<string> {
+  const next = new Set(selection)
+  const from = anchor === undefined ? -1 : pages.findIndex((p) => p.id === anchor)
+  const to = pages.findIndex((p) => p.id === id)
+  if (!shift || from < 0 || to < 0) {
+    if (next.has(id)) next.delete(id)
+    else next.add(id)
+    return next
+  }
+  const select = selection.has(anchor!)
+  const [lo, hi] = from < to ? [from, to] : [to, from]
+  for (const p of pages.slice(lo, hi + 1)) {
+    if (select) next.add(p.id)
+    else next.delete(p.id)
+  }
+  return next
 }
 
 /** Remet les pages dans l'ordre des fichiers, sans rotation ni suppression. */

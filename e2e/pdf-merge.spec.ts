@@ -75,6 +75,52 @@ test('glisser-déposer une page et retirer un fichier', async ({ page }) => {
   await expect(page.getByLabel('Nom du fichier')).toHaveValue('A - modifié')
 })
 
+test('sélectionne plusieurs pages pour les déplacer, pivoter et supprimer ensemble', async ({ page }) => {
+  await page.goto('/')
+  await page.getByRole('tab', { name: 'Fusionner et organiser' }).click()
+  await page.getByLabel('Fichiers PDF').setInputFiles([
+    { name: 'Contrat.pdf', mimeType: 'application/pdf', buffer: await makePdf(3, 300) },
+    { name: 'Annexe.pdf', mimeType: 'application/pdf', buffer: await makePdf(2, 400) },
+  ])
+  const grid = page.getByRole('list', { name: 'Pages' })
+  const pages = grid.getByRole('listitem')
+  await expect(grid.locator('img')).toHaveCount(5)
+  const toolbar = page.getByRole('toolbar', { name: 'Sélection' })
+
+  // Clic, puis Maj+clic : les trois pages du contrat.
+  await page.getByLabel('Sélectionner (Position 1 : Contrat, page 1)').check()
+  await page.getByLabel('Sélectionner (Position 3 : Contrat, page 3)').click({ modifiers: ['Shift'] })
+  await expect(toolbar.getByText('3 pages sélectionnées')).toBeVisible()
+  await toolbar.getByRole('button', { name: 'À la fin' }).click()
+  await expect(pages.first()).toHaveAccessibleName('Position 1 : Annexe, page 1')
+  await toolbar.getByRole('button', { name: 'Pivoter à droite', exact: true }).click()
+  await toolbar.getByRole('button', { name: 'Désélectionner' }).click()
+  await expect(toolbar.getByRole('button', { name: 'Tout sélectionner' })).toBeVisible()
+
+  // Un clic sur la miniature sélectionne aussi.
+  await pages.nth(1).locator('img').click()
+  await expect(page.getByLabel('Sélectionner (Position 2 : Annexe, page 2)')).toBeChecked()
+  await toolbar.getByRole('button', { name: 'Supprimer', exact: true }).click()
+  await expect(page.getByText('4 pages (1 page supprimée).')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(toolbar.getByText('1 page sélectionnée')).toBeHidden()
+
+  // Glisser une page sélectionnée emporte toute la sélection.
+  await page.getByLabel('Sélectionner (Position 3 : Contrat, page 1)').check()
+  await page.getByLabel('Sélectionner (Position 4 : Contrat, page 2)').check()
+  await pages.nth(3).hover()
+  await page.mouse.down()
+  const target = (await pages.nth(0).boundingBox())!
+  await page.mouse.move(target.x + target.width / 2, target.y + target.height / 3, { steps: 10 })
+  await page.mouse.up()
+  await expect(pages.nth(0)).toHaveAccessibleName('Position 1 : Contrat, page 1')
+  await expect(pages.nth(1)).toHaveAccessibleName('Position 2 : Contrat, page 2')
+
+  const downloadPromise = page.waitForEvent('download')
+  await page.getByRole('button', { name: 'Télécharger le PDF' }).click()
+  expect(await pagesOf(await readFile(await (await downloadPromise).path()))).toEqual(['300@90', '301@90', '400@0', '302@90'])
+})
+
 test('refuse un PDF illisible sans bloquer les autres', async ({ page }) => {
   await page.goto('/')
   await page.getByRole('tab', { name: 'Fusionner et organiser' }).click()

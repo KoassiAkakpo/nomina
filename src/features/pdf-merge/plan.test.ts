@@ -1,5 +1,20 @@
 import { describe, expect, it } from 'vitest'
-import { buildMergePlan, checkStamps, DEFAULT_STAMPS, defaultOutputName, movePage, pagesOf, resetPages, rotatePages, toggleDeleted, type SourceFile } from './plan'
+import {
+  buildMergePlan,
+  checkStamps,
+  clickSelect,
+  DEFAULT_STAMPS,
+  defaultOutputName,
+  movePage,
+  movePages,
+  movePagesToEdge,
+  pagesOf,
+  resetPages,
+  rotatePages,
+  setDeleted,
+  toggleDeleted,
+  type SourceFile,
+} from './plan'
 
 const a: SourceFile = { id: 'a', name: 'Contrat.pdf', pageCount: 3 }
 const b: SourceFile = { id: 'b', name: 'Annexe.pdf', pageCount: 2 }
@@ -21,6 +36,51 @@ describe('opérations sur les pages', () => {
     const one = rotatePages(pagesOf(a), -90, 'a:1')
     expect(one.map((p) => p.rotation)).toEqual([0, 270, 0])
     expect(rotatePages(one, 90).map((p) => p.rotation)).toEqual([90, 0, 90])
+  })
+
+  it('déplace plusieurs pages d’un bloc, dans leur ordre', () => {
+    const pages = resetPages([a, b])
+    // Vers l'avant : le bloc se pose après la page visée.
+    expect(ids(movePages(pages, new Set(['a:0', 'a:2']), 3))).toEqual(['a:1', 'b:0', 'a:0', 'a:2', 'b:1'])
+    // Vers l'arrière : avant la page visée.
+    expect(ids(movePages(pages, new Set(['b:1', 'a:2']), 0))).toEqual(['a:2', 'b:1', 'a:0', 'a:1', 'b:0'])
+    // Une seule page : comme movePage.
+    expect(ids(movePages(pages, new Set(['a:0']), 2))).toEqual(ids(movePage(pages, 0, 2)))
+    // Sur une page du bloc, ou sans sélection : rien ne bouge.
+    expect(movePages(pages, new Set(['a:0', 'a:1']), 1)).toBe(pages)
+    expect(movePages(pages, new Set(), 1)).toBe(pages)
+  })
+
+  it('met une sélection au début ou à la fin', () => {
+    const pages = resetPages([a, b])
+    const chosen = new Set(['b:0', 'a:1'])
+    expect(ids(movePagesToEdge(pages, chosen, 'debut'))).toEqual(['a:1', 'b:0', 'a:0', 'a:2', 'b:1'])
+    expect(ids(movePagesToEdge(pages, chosen, 'fin'))).toEqual(['a:0', 'a:2', 'b:1', 'a:1', 'b:0'])
+  })
+
+  it('fait pivoter et supprime une sélection', () => {
+    const chosen = new Set(['a:0', 'a:2'])
+    expect(rotatePages(pagesOf(a), 90, chosen).map((p) => p.rotation)).toEqual([90, 0, 90])
+    const deleted = setDeleted(pagesOf(a), chosen, true)
+    expect(deleted.map((p) => p.deleted)).toEqual([true, false, true])
+    expect(setDeleted(deleted, chosen, false).every((p) => !p.deleted)).toBe(true)
+  })
+
+  it('sélectionne au clic, et une plage avec Maj', () => {
+    const pages = resetPages([a, b])
+    const one = clickSelect(pages, new Set(), 'a:1', { shift: false })
+    expect([...one]).toEqual(['a:1'])
+    expect([...clickSelect(pages, one, 'a:1', { shift: false })]).toEqual([])
+    // Maj+clic de a:1 à b:0, dans les deux sens.
+    expect([...clickSelect(pages, one, 'b:0', { shift: true, anchor: 'a:1' })].sort()).toEqual(['a:1', 'a:2', 'b:0'])
+    const backwards = clickSelect(pages, new Set(['b:0']), 'a:0', { shift: true, anchor: 'b:0' })
+    expect([...backwards].sort()).toEqual(['a:0', 'a:1', 'a:2', 'b:0'])
+    // L'ancre désélectionnée : Maj+clic désélectionne la plage.
+    const all = new Set(ids(pages))
+    all.delete('a:0')
+    expect([...clickSelect(pages, all, 'a:2', { shift: true, anchor: 'a:0' })].sort()).toEqual(['b:0', 'b:1'])
+    // Sans ancre, Maj+clic est un clic simple.
+    expect([...clickSelect(pages, new Set(), 'b:1', { shift: true })]).toEqual(['b:1'])
   })
 
   it('supprime et remet une page', () => {

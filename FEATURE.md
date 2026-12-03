@@ -71,6 +71,7 @@ Un onglet à part. On ajoute un ou plusieurs PDF (glisser-déposer ou clic, plus
 - On déplace une page en la glissant, ou avec les flèches (utilisables au clavier).
 - On fait pivoter une page d'un quart de tour à gauche ou à droite, ou toutes les pages d'un coup.
 - Une page supprimée reste affichée, barrée, pour pouvoir la remettre. « Tout remettre comme au départ » annule tout.
+- **Sélection de plusieurs pages** : une case sur chaque miniature (ou un clic sur la miniature), Maj+clic pour prendre toutes les pages entre deux, « Tout sélectionner », Échap pour désélectionner. Une barre permet alors de mettre la sélection au début ou à la fin, de la faire pivoter, de la supprimer ou de la remettre. Glisser une page sélectionnée déplace toute la sélection, dans son ordre.
 - On peut retirer un fichier de la liste : ses pages disparaissent.
 - Un fichier illisible ou protégé est signalé dans la liste sans bloquer les autres.
 - Nom proposé : « <premier fichier> - fusionné » (ou « - modifié » avec un seul fichier), modifiable. On télécharge un seul PDF.
@@ -196,7 +197,7 @@ Un onglet à part, « Convertir des images ». On ajoute des images (glisser-dé
 - ✅ **Reconnaître le texte des PDF scannés** (OCR) : fait, dans le mode « D'après le texte des pages ».
 - ✅ **Découper selon les signets ou toutes les N pages** : fait, voir plus haut.
 - ✅ **Fusionner des PDF**, et réorganiser, faire pivoter ou supprimer des pages : fait, voir plus haut.
-- 💡 **Sélection de plusieurs pages** dans l'outil de fusion (Maj+clic), pour les déplacer ou les supprimer ensemble.
+- ✅ **Sélection de plusieurs pages** dans l'outil de fusion : fait, voir plus haut.
 - ✅ **Numéroter ou tamponner les pages** : fait, dans l'outil de fusion.
 - 💡 **Tampons avec d'autres alphabets** : intégrer une police complète (arabe, etc.) pour les textes hors de l'alphabet latin.
 
