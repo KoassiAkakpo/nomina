@@ -225,7 +225,7 @@ Un onglet à part, « Convertir des images ». On ajoute des images (glisser-dé
 
 ### Travail en équipe
 
-- 📋 **Exporter et importer « Mes modèles »** dans un petit fichier, pour partager les mêmes conventions de nommage entre collègues.
+- ✅ **Exporter et importer « Mes modèles »** : à côté de « Mes modèles », « Exporter mes modèles » télécharge un petit fichier (`nomina-modeles-AAAA-MM-JJ.json`) avec les modèles de tous les outils. « Importer » les ajoute après ceux déjà enregistrés, sans doublon ni dépasser 12 par liste, et dit combien ont été ajoutés.
 - 📋 **Récapitulatif Excel** de chaque découpe ou renommage : nom produit, pages, ligne d'origine, pour garder une trace ou vérifier.
 
 ### Interface

@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react'
-import { parseSavedTemplates, withoutTemplate, withTemplate } from '@/lib/saved-templates'
+import { mergeTemplates, parseSavedTemplates, withoutTemplate, withTemplate, type TemplateLists } from '@/lib/saved-templates'
 
 // Les modèles restent dans le navigateur (localStorage), sur cet ordinateur. Ils sont relus
 // quand un autre onglet les modifie.
@@ -25,13 +25,16 @@ function read(key: string): string[] {
   return list
 }
 
-function write(key: string, list: string[]) {
+/** Vrai si c'est enregistré. Stockage plein ou bloqué : le modèle ne sera pas retrouvé, mais rien ne casse. */
+function write(key: string, list: string[]): boolean {
+  let ok = true
   try {
     localStorage.setItem(PREFIX + key, JSON.stringify(list))
   } catch {
-    // Stockage plein ou bloqué : le modèle ne sera pas retrouvé, mais rien ne casse.
+    ok = false
   }
   listeners.forEach((l) => l())
+  return ok
 }
 
 function subscribe(listener: () => void) {
@@ -51,4 +54,26 @@ export function useSavedTemplates(key: string) {
     save: (template: string) => write(key, withTemplate(read(key), template)),
     remove: (template: string) => write(key, withoutTemplate(read(key), template)),
   }
+}
+
+/** Les modèles de tous les outils, pour l'export. */
+export function allSavedTemplates(): TemplateLists {
+  const lists: TemplateLists = {}
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const name = localStorage.key(i)
+      if (name?.startsWith(PREFIX)) lists[name.slice(PREFIX.length)] = read(name.slice(PREFIX.length))
+    }
+  } catch {
+    // stockage bloqué : rien à exporter
+  }
+  return lists
+}
+
+/** Ajoute des modèles importés à ceux déjà enregistrés. */
+export function importSavedTemplates(incoming: TemplateLists) {
+  const result = mergeTemplates(allSavedTemplates(), incoming)
+  const written = Object.entries(result.lists).map(([key, list]) => write(key, list))
+  if (written.includes(false)) throw new Error('Le navigateur refuse d’enregistrer les modèles (stockage plein ou bloqué).')
+  return result
 }

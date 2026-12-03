@@ -368,6 +368,42 @@ test('enregistre un modèle et le retrouve après un rechargement', async ({ pag
   await expect(page.getByRole('button', { name: 'Enregistrer ce modèle' }).first()).toBeEnabled()
 })
 
+test('exporte les modèles dans un fichier et les réimporte', async ({ page }) => {
+  await openTool(page)
+  await page.getByLabel('Ajouter des fichiers').setInputFiles([file('IMG_1.jpg', 'a')])
+  await page.getByLabel('Modèle de nom').fill('Gorée Institute {n:001}')
+  await page.getByRole('button', { name: 'Enregistrer ce modèle' }).click()
+  await page.getByLabel('Ranger dans des dossiers').check()
+  await page.getByLabel('Modèle de dossier').fill('{date:AAAA}')
+  await page.getByRole('button', { name: 'Enregistrer ce modèle' }).click()
+
+  const download = page.waitForEvent('download')
+  await page.getByRole('button', { name: 'Exporter mes modèles' }).first().click()
+  const exported = await download
+  expect(exported.suggestedFilename()).toMatch(/^nomina-modeles-\d{4}-\d{2}-\d{2}\.json$/)
+  const content = await readFile((await exported.path())!, 'utf8')
+  expect(JSON.parse(content).modeles).toEqual({ renommage: ['Gorée Institute {n:001}'], 'dossiers-renommage': ['{date:AAAA}'] })
+  await expect(page.getByRole('status').filter({ hasText: '2 modèles exportés' })).toBeVisible()
+
+  // Un collègue sans aucun modèle importe le fichier.
+  await page.evaluate(() => localStorage.clear())
+  await page.reload()
+  await page.getByRole('tab', { name: 'Renommer des fichiers' }).click()
+  await page.getByLabel('Ajouter des fichiers').setInputFiles([file('IMG_1.jpg', 'a')])
+  await expect(page.getByRole('button', { name: 'Gorée Institute {n:001}', exact: true })).toHaveCount(0)
+  await page.getByLabel('Importer des modèles').first().setInputFiles({ name: 'modeles.json', mimeType: 'application/json', buffer: Buffer.from(content) })
+  await expect(page.getByRole('status').filter({ hasText: '2 modèles ajoutés.' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Gorée Institute {n:001}', exact: true })).toBeVisible()
+  await page.getByLabel('Ranger dans des dossiers').check()
+  await expect(page.getByRole('button', { name: '{date:AAAA}', exact: true })).toBeVisible()
+
+  // Le même fichier une seconde fois n'ajoute rien, un autre fichier est refusé.
+  await page.getByLabel('Importer des modèles').first().setInputFiles({ name: 'modeles.json', mimeType: 'application/json', buffer: Buffer.from(content) })
+  await expect(page.getByRole('status').filter({ hasText: 'Aucun nouveau modèle' })).toBeVisible()
+  await page.getByLabel('Importer des modèles').first().setInputFiles({ name: 'autre.json', mimeType: 'application/json', buffer: Buffer.from('{"a": 1}') })
+  await expect(page.getByRole('status').filter({ hasText: 'n’est pas un export de modèles Nomina' })).toBeVisible()
+})
+
 test('nomme et range des photos d’après leur date de prise de vue et leur appareil', async ({ page }) => {
   await openTool(page)
   await page.getByLabel('Ajouter des fichiers').setInputFiles([

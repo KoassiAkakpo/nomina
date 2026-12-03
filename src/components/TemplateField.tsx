@@ -1,10 +1,12 @@
-import { Star, X } from 'lucide-react'
-import { useId, useRef, type ReactNode } from 'react'
+import { FileDown, FileUp, Star, X } from 'lucide-react'
+import { useId, useRef, useState, type ReactNode } from 'react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { cn } from '@/lib/utils'
-import { useSavedTemplates } from '@/platform/saved-templates'
+import { countTemplates, exportTemplates, MAX_SAVED_TEMPLATES, parseTemplateExport } from '@/lib/saved-templates'
+import { downloadBlob } from '@/platform/download'
+import { allSavedTemplates, importSavedTemplates, useSavedTemplates } from '@/platform/saved-templates'
 
 export interface TemplateVariable {
   /** Texte inséré dans le modèle, ex. « {Nom} » ou « {n:001} ». */
@@ -118,6 +120,69 @@ function SavedTemplates({ storageKey, value, onChange, canSave }: { storageKey: 
         <Star className={cn(saved && 'fill-current')} />
         {saved ? 'Modèle enregistré' : 'Enregistrer ce modèle'}
       </Button>
+      <ShareTemplates />
     </div>
+  )
+}
+
+const plural = (n: number, word: string) => `${n} ${word}${n > 1 ? 's' : ''}`
+
+/** Exporter ou importer les modèles de tous les outils, dans un petit fichier à passer aux collègues. */
+function ShareTemplates() {
+  const fileRef = useRef<HTMLInputElement>(null)
+  const [message, setMessage] = useState<{ text: string; error?: boolean }>()
+
+  const exportAll = () => {
+    const lists = allSavedTemplates()
+    const count = countTemplates(lists)
+    if (count === 0) {
+      setMessage({ text: 'Aucun modèle enregistré pour l’instant, dans aucun outil.' })
+      return
+    }
+    const day = new Date().toLocaleDateString('sv-SE') // AAAA-MM-JJ, à l'heure locale
+    downloadBlob(exportTemplates(lists), `nomina-modeles-${day}.json`, 'application/json')
+    setMessage({ text: `${plural(count, 'modèle')} exporté${count > 1 ? 's' : ''}, tous outils confondus.` })
+  }
+
+  const importFile = async (file: File | undefined) => {
+    if (!file) return
+    try {
+      const { added, skipped } = importSavedTemplates(parseTemplateExport(await file.text()))
+      const parts = [added === 0 ? 'Aucun nouveau modèle : tu les avais déjà tous.' : `${plural(added, 'modèle')} ajouté${added > 1 ? 's' : ''}.`]
+      if (skipped > 0) parts.push(`${plural(skipped, 'modèle')} laissé${skipped > 1 ? 's' : ''} de côté : une liste en garde ${MAX_SAVED_TEMPLATES} au plus.`)
+      setMessage({ text: parts.join(' ') })
+    } catch (e) {
+      setMessage({ text: e instanceof Error ? e.message : String(e), error: true })
+    }
+  }
+
+  return (
+    <>
+      <span className="ml-auto flex gap-1">
+        <Button type="button" variant="ghost" size="sm" onClick={exportAll} title="Enregistre dans un fichier les modèles de tous les outils, pour les passer à un collègue">
+          <FileDown />
+          Exporter mes modèles
+        </Button>
+        <Button type="button" variant="ghost" size="sm" onClick={() => fileRef.current?.click()} title="Ajoute les modèles d’un fichier exporté depuis Nomina">
+          <FileUp />
+          Importer
+        </Button>
+        <input
+          ref={fileRef}
+          type="file"
+          accept=".json,application/json"
+          aria-label="Importer des modèles"
+          className="sr-only"
+          tabIndex={-1}
+          onChange={(e) => {
+            void importFile(e.target.files?.[0])
+            e.target.value = '' // pour pouvoir réimporter le même fichier
+          }}
+        />
+      </span>
+      <p role="status" className={cn('w-full text-xs', message?.error ? 'text-destructive' : 'text-muted-foreground', !message && 'sr-only')}>
+        {message?.text}
+      </p>
+    </>
   )
 }
