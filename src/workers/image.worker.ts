@@ -54,6 +54,18 @@ const api = {
     const data = new Uint8Array(await (keptOriginal ? blob : out).arrayBuffer())
     return transfer({ data, width, height, keptOriginal }, [data.buffer])
   },
+
+  /** Petite image d'aperçu (plus grand côté : `size` pixels), en WebP, ou en PNG si le navigateur ne sait pas. */
+  async thumbnail(blob: Blob, heic: boolean, size: number): Promise<Blob> {
+    const bitmap = await decode(blob, heic)
+    const { width, height } = fitWithin(bitmap.width, bitmap.height, size)
+    const canvas = new OffscreenCanvas(width, height)
+    const ctx = canvas.getContext('2d')!
+    ctx.imageSmoothingQuality = 'high'
+    ctx.drawImage(bitmap, 0, 0, width, height)
+    bitmap.close()
+    return canvas.convertToBlob({ type: 'image/webp', quality: 0.8 })
+  },
 }
 
 export type ImageWorkerApi = typeof api

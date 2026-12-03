@@ -179,6 +179,8 @@ Une option « Ranger dans des dossiers » dans le renommage et dans la découpe 
 
 Un onglet à part, « Convertir des images ». On ajoute des images (glisser-déposer ou clic, plusieurs d'un coup) : JPG, PNG, WebP, GIF, BMP, AVIF et HEIC (photos d'iPhone).
 
+- Chaque image s'affiche en miniature dans l'aperçu, HEIC compris, pour vérifier qu'on a pris les bonnes. Une image illisible montre une icône à la place.
+
 - Format de sortie : JPG, WebP ou PNG (sans perte). Qualité au choix pour JPG et WebP : haute, équilibrée ou légère.
 - Taille : d'origine, ou réduite pour que le plus grand côté fasse 2560, 1920, 1280 ou 800 pixels. Une image n'est jamais agrandie ni déformée.
 - La rotation indiquée par l'appareil est appliquée. Les informations de la photo (date, appareil, lieu) ne sont pas gardées, ce qui évite de dévoiler où une photo a été prise.

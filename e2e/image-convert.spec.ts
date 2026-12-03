@@ -56,6 +56,11 @@ test('convertit et réduit des images, et laisse de côté ce qui n’en est pas
   await expect(page.getByRole('alert')).toContainText('n’est pas un fichier')
 
   await expect(page.getByRole('row', { name: /Affiche\.png.*Affiche\.jpg/ })).toBeVisible()
+  // Une miniature par image, réduite à 96 px sur le plus grand côté, sans déformer.
+  const thumb = page.getByRole('row', { name: /Affiche\.png/ }).locator('img')
+  await expect(thumb).toBeVisible()
+  expect(await thumb.evaluate((img: HTMLImageElement) => [img.naturalWidth, img.naturalHeight])).toEqual([96, 48])
+  await expect(page.getByRole('row', { name: /logo\.png/ }).locator('img')).toBeVisible()
   const downloadPromise = page.waitForEvent('download')
   await page.getByRole('button', { name: 'Convertir et télécharger le ZIP (2 images)' }).click()
   const download = await downloadPromise
@@ -88,4 +93,10 @@ test('une seule image se télécharge directement, et une image abîmée est sig
   expect(Object.keys(zipped)).toEqual(['photo.webp'])
   await expect(page.getByText('Une image n’a pas pu être convertie')).toBeVisible()
   await expect(page.getByRole('row', { name: /abime\.jpg.*Échec : image illisible ou abîmée/ })).toBeVisible()
+  // Pas de miniature pour l'image abîmée.
+  await expect(page.getByRole('row', { name: /photo\.png/ }).locator('img')).toBeVisible()
+  await expect(page.getByRole('row', { name: /abime\.jpg/ }).locator('img')).toHaveCount(0)
+
+  await page.getByRole('button', { name: 'Vider la liste' }).click()
+  await expect(page.getByRole('row', { name: /photo\.png/ })).toHaveCount(0)
 })

@@ -1,5 +1,5 @@
 import { ArrowRight, CheckCircle2, Download, ImageIcon, Loader2, Trash2 } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { FileDropZone } from '@/components/FileDropZone'
 import { Step } from '@/components/Step'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
@@ -10,7 +10,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { formatSize, plural } from '@/lib/format'
 import { zipLazy } from '@/lib/zip'
 import { downloadBlob } from '@/platform/download'
-import { imageWorker } from '@/workers/image'
+import { imageWorker, thumbnailWorker } from '@/workers/image'
 import {
   buildConvertPlan,
   DEFAULT_CONVERT_OPTIONS,
@@ -28,6 +28,9 @@ const QUALITIES = [
   { value: 0.7, label: 'Légère' },
 ]
 
+/** Plus grand côté des miniatures, en pixels : le double de leur taille affichée (48 px), pour les écrans haute densité. */
+const THUMBNAIL_PIXELS = 96
+
 const selectClass = 'h-9 w-full rounded-md border border-input bg-transparent px-2 text-sm'
 
 /** Ce qu'a donné chaque image, par position dans la liste. */
@@ -43,6 +46,19 @@ export function ImageConvertPage() {
   const [files, setFiles] = useState<File[]>([])
   const [options, setOptions] = useState<ConvertOptions>(DEFAULT_CONVERT_OPTIONS)
   const [run, setRun] = useState<Run>({ status: 'idle' })
+  // Miniature de chaque image : URL blob, ou null si l'image n'a pas pu être lue.
+  const [thumbs, setThumbs] = useState<Map<File, string | null>>(new Map())
+  // Les miniatures se font une à la fois, dans l'ordre d'ajout. « Vider la liste » arrête la file.
+  const thumbQueue = useRef<{ controller: AbortController; chain: Promise<void> }>(undefined)
+  const thumbUrls = useRef(new Set<string>())
+
+  useEffect(() => {
+    const urls = thumbUrls.current
+    return () => {
+      thumbQueue.current?.controller.abort()
+      urls.forEach((u) => URL.revokeObjectURL(u))
+    }
+  }, [])
 
   const plan = useMemo(() => buildConvertPlan(files, options), [files, options])
   const busy = run.status === 'running'
@@ -55,8 +71,48 @@ export function ImageConvertPage() {
     setRun({ status: 'idle' })
   }
 
+  const thumbnailOf = async (file: File, signal: AbortSignal) => {
+    let url: string | null = null
+    try {
+      const blob = await thumbnailWorker().thumbnail(file, isHeicName(file.name), THUMBNAIL_PIXELS)
+      url = URL.createObjectURL(blob)
+    } catch {
+      // Illisible : la conversion le dira aussi. On montre une icône à la place.
+    }
+    if (signal.aborted) {
+      if (url) URL.revokeObjectURL(url)
+      return
+    }
+    if (url) thumbUrls.current.add(url)
+    setThumbs((t) => new Map(t).set(file, url))
+  }
+
+  const makeThumbnails = (added: File[]) => {
+    thumbQueue.current ??= { controller: new AbortController(), chain: Promise.resolve() }
+    const queue = thumbQueue.current
+    const { signal } = queue.controller
+    const images = added.filter((f) => INPUT_EXTENSIONS.some((ext) => f.name.toLowerCase().endsWith(ext)))
+    queue.chain = queue.chain.then(async () => {
+      for (const file of images) {
+        if (signal.aborted) return
+        await thumbnailOf(file, signal)
+      }
+    })
+  }
+
   const addFiles = (added: File[]) => {
     setFiles((f) => [...f, ...added])
+    setRun({ status: 'idle' })
+    makeThumbnails(added)
+  }
+
+  const clearFiles = () => {
+    thumbQueue.current?.controller.abort()
+    thumbQueue.current = undefined
+    thumbUrls.current.forEach((u) => URL.revokeObjectURL(u))
+    thumbUrls.current.clear()
+    setThumbs(new Map())
+    setFiles([])
     setRun({ status: 'idle' })
   }
 
@@ -124,7 +180,7 @@ export function ImageConvertPage() {
           (licence LGPL-3.0).
         </p>
         {files.length > 0 && (
-          <Button variant="ghost" size="sm" onClick={() => (setFiles([]), setRun({ status: 'idle' }))} disabled={busy}>
+          <Button variant="ghost" size="sm" onClick={clearFiles} disabled={busy}>
             <Trash2 /> Vider la liste
           </Button>
         )}
@@ -204,7 +260,12 @@ export function ImageConvertPage() {
                     const outcome = outcomes?.get(item.index)
                     return (
                       <TableRow key={item.index}>
-                        <TableCell className="font-mono text-xs text-muted-foreground">{item.name}</TableCell>
+                        <TableCell>
+                          <div className="flex items-center gap-3">
+                            <Thumbnail url={thumbs.get(files[item.index])} />
+                            <span className="font-mono text-xs text-muted-foreground">{item.name}</span>
+                          </div>
+                        </TableCell>
                         <TableCell>
                           <ArrowRight className="size-3.5 text-muted-foreground" aria-hidden />
                         </TableCell>
@@ -273,6 +334,21 @@ export function ImageConvertPage() {
             )}
           </Step>
         </>
+      )}
+    </div>
+  )
+}
+
+/** Miniature d'une image : un emplacement vide le temps qu'elle arrive, une icône si l'image est illisible. */
+function Thumbnail({ url }: { url: string | null | undefined }) {
+  return (
+    <div className="flex size-12 shrink-0 items-center justify-center overflow-hidden rounded bg-muted">
+      {url ? (
+        <img src={url} alt="" className="max-h-full max-w-full object-contain" />
+      ) : url === null ? (
+        <ImageIcon className="size-5 text-muted-foreground" aria-hidden />
+      ) : (
+        <Loader2 className="size-4 animate-spin text-muted-foreground" aria-hidden />
       )}
     </div>
   )
