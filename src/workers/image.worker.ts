@@ -1,0 +1,61 @@
+import { expose, transfer } from 'comlink'
+import { fitWithin } from '@/lib/image/size'
+
+export interface EncodeOptions {
+  mime: string
+  quality: number
+  /** Plus grand côté, en pixels. 0 : taille d'origine. */
+  maxSize: number
+}
+
+export interface Encoded {
+  data: Uint8Array
+  width: number
+  height: number
+  /** L'original était déjà plus léger, dans le même format et à la même taille : on l'a gardé tel quel. */
+  keptOriginal: boolean
+}
+
+/** HEIC et HEIF : libheif (~3 Mo), chargé au premier fichier de ce type seulement. */
+async function decode(blob: Blob, heic: boolean): Promise<ImageBitmap> {
+  if (heic) {
+    const { heicTo } = await import('heic-to/next')
+    return heicTo({ blob, type: 'bitmap' })
+  }
+  // La rotation indiquée par l'appareil (EXIF) est appliquée par défaut.
+  return createImageBitmap(blob)
+}
+
+const api = {
+  async convert(blob: Blob, heic: boolean, options: EncodeOptions): Promise<Encoded> {
+    let bitmap: ImageBitmap
+    try {
+      bitmap = await decode(blob, heic)
+    } catch {
+      throw new Error('image illisible ou abîmée')
+    }
+    const { width, height, resized } = fitWithin(bitmap.width, bitmap.height, options.maxSize)
+    const canvas = new OffscreenCanvas(width, height)
+    const ctx = canvas.getContext('2d')!
+    if (options.mime === 'image/jpeg') {
+      // Le JPG n'a pas de transparence : fond blanc plutôt que noir.
+      ctx.fillStyle = '#fff'
+      ctx.fillRect(0, 0, width, height)
+    }
+    ctx.imageSmoothingQuality = 'high'
+    ctx.drawImage(bitmap, 0, 0, width, height)
+    bitmap.close()
+
+    const out = await canvas.convertToBlob({ type: options.mime, quality: options.quality })
+    // Un navigateur qui ne sait pas écrire ce format renvoie du PNG sans prévenir.
+    if (out.type !== options.mime) throw new Error(`ce navigateur ne sait pas enregistrer au format ${options.mime.replace('image/', '').toUpperCase()}`)
+
+    const keptOriginal = !resized && blob.type === options.mime && blob.size <= out.size
+    const data = new Uint8Array(await (keptOriginal ? blob : out).arrayBuffer())
+    return transfer({ data, width, height, keptOriginal }, [data.buffer])
+  },
+}
+
+export type ImageWorkerApi = typeof api
+
+expose(api)

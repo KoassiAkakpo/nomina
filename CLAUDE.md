@@ -26,7 +26,7 @@ First e2e run on a new machine: `npx playwright install chromium`. To shake out 
 
 ## Stack
 
-Vite 8, React 19, TypeScript 7, Tailwind CSS 4 (via `@tailwindcss/vite`, no tailwind config file), vite-plugin-pwa (Workbox `generateSW`, `autoUpdate`), pdf-lib, pdfjs-dist (text extraction), SheetJS, fflate, Comlink. Vitest for unit tests, Playwright for e2e, oxlint for linting.
+Vite 8, React 19, TypeScript 7, Tailwind CSS 4 (via `@tailwindcss/vite`, no tailwind config file), vite-plugin-pwa (Workbox `generateSW`, `autoUpdate`), pdf-lib, pdfjs-dist (text extraction), SheetJS, fflate, Comlink, exifr, heic-to (libheif). Vitest for unit tests, Playwright for e2e, oxlint for linting.
 
 - **SheetJS is vendored** as [vendor/xlsx-0.20.3.tgz](vendor/xlsx-0.20.3.tgz). The `xlsx` package on npm is stale and npm 12 refuses remote tarball URLs, so to upgrade: download the new tgz from cdn.sheetjs.com into `vendor/` and `npm install ./vendor/xlsx-<version>.tgz`.
 - **shadcn/ui** (Radix base) lives in [src/components/ui/](src/components/ui/). Add components with `npx shadcn@latest add <component>`. After adding, check that the new files import `cn` from `@/lib/utils`: the CLI once rewrote them to import from the unrelated npm package `cn`, and that package must not come back. The `@/` alias must stay declared in the root [tsconfig.json](tsconfig.json) too, or the CLI writes files into a literal `@/` folder. Use the theme tokens (`text-muted-foreground`, `bg-primary`, `border-destructive`…) rather than raw Tailwind colors.
@@ -99,6 +99,10 @@ Page numbers, a text stamp and a watermark are applied by `assemblePdf(..., { st
 ### Photo variables
 
 [src/lib/photo.ts](src/lib/photo.ts) turns raw EXIF into `{ dateprise, appareil }` (`toPhotoInfo()`: DateTimeOriginal then CreateDate, unset-clock dates dropped, brand not repeated in the model). [src/platform/exif.ts](src/platform/exif.ts) reads one file. The rename page reads photos as soon as they're added (event handlers, not effects), one at a time, into a `Map<File, PhotoInfo | null>` flushed every 25 files, and passes `photos` aligned with `files` to the plan: `null` means no data, `undefined` means still reading. The plan sets `waitingForPhotos` (and isn't `ready`) when the name, the folder or the `prise` sort needs photos that aren't read yet. The e2e test builds a JPEG that is only an EXIF block (`jpegWithExif()` in [e2e/batch-rename.spec.ts](e2e/batch-rename.spec.ts)).
+
+### Image conversion ([src/features/image-convert/](src/features/image-convert/))
+
+The pure [plan.ts](src/features/image-convert/plan.ts) filters readable images, swaps the extension and dedupes; `fitWithin()` ([src/lib/image/size.ts](src/lib/image/size.ts)) computes the target size and never upscales. The work runs in [src/workers/image.worker.ts](src/workers/image.worker.ts) (`imageWorker().convert()`): decode with `createImageBitmap` (applies EXIF orientation) or, for HEIC/HEIF, `heic-to/next` (the worker-safe build of libheif, LGPL-3.0, ~3.2 MB of JS, imported dynamically), draw on an `OffscreenCanvas` (white background for JPEG), `convertToBlob`, and keep the original bytes if they're smaller at the same size and format. A browser that can't encode the format silently returns PNG: the worker checks `blob.type` and throws. Outputs are zipped with `zipLazy()`, whose `read()` may return `null` to skip a failed file. The HEIC chunk is excluded from the precache (`globIgnores`) and cached at runtime (`CacheFirst`, cache `nomina-heic`) in [vite.config.ts](vite.config.ts): keep that rule if the chunk name changes. The e2e tests generate PNGs in Node; HEIC can't be generated there, so it was checked by hand with a file made by macOS `sips -s format heic`.
 
 ### Saved templates
 

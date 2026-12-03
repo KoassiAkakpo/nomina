@@ -1,0 +1,279 @@
+import { ArrowRight, CheckCircle2, Download, ImageIcon, Loader2, Trash2 } from 'lucide-react'
+import { useMemo, useState } from 'react'
+import { FileDropZone } from '@/components/FileDropZone'
+import { Step } from '@/components/Step'
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { Label } from '@/components/ui/label'
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import { formatSize, plural } from '@/lib/format'
+import { zipLazy } from '@/lib/zip'
+import { downloadBlob } from '@/platform/download'
+import { imageWorker } from '@/workers/image'
+import {
+  buildConvertPlan,
+  DEFAULT_CONVERT_OPTIONS,
+  FORMATS,
+  INPUT_EXTENSIONS,
+  isHeicName,
+  SIZES,
+  type ConvertOptions,
+  type OutputFormat,
+} from './plan'
+
+const QUALITIES = [
+  { value: 0.92, label: 'Haute' },
+  { value: 0.82, label: 'Équilibrée' },
+  { value: 0.7, label: 'Légère' },
+]
+
+const selectClass = 'h-9 w-full rounded-md border border-input bg-transparent px-2 text-sm'
+
+/** Ce qu'a donné chaque image, par position dans la liste. */
+type Outcome = { size: number; width: number; height: number; keptOriginal: boolean } | { error: string }
+
+type Run =
+  | { status: 'idle' }
+  | { status: 'running'; done: number; total: number }
+  | { status: 'done'; outcomes: Map<number, Outcome>; files: File[] }
+  | { status: 'error'; message: string }
+
+export function ImageConvertPage() {
+  const [files, setFiles] = useState<File[]>([])
+  const [options, setOptions] = useState<ConvertOptions>(DEFAULT_CONVERT_OPTIONS)
+  const [run, setRun] = useState<Run>({ status: 'idle' })
+
+  const plan = useMemo(() => buildConvertPlan(files, options), [files, options])
+  const busy = run.status === 'running'
+  const format = FORMATS[options.format]
+  // Résultats de la dernière conversion, tant que la liste n'a pas changé.
+  const outcomes = run.status === 'done' && run.files === files ? run.outcomes : undefined
+
+  const set = <K extends keyof ConvertOptions>(key: K, value: ConvertOptions[K]) => {
+    setOptions((o) => ({ ...o, [key]: value }))
+    setRun({ status: 'idle' })
+  }
+
+  const addFiles = (added: File[]) => {
+    setFiles((f) => [...f, ...added])
+    setRun({ status: 'idle' })
+  }
+
+  const convert = async () => {
+    const converted = files
+    const outcomes = new Map<number, Outcome>()
+    const total = plan.items.length
+    setRun({ status: 'running', done: 0, total })
+    const encode = async (index: number) => {
+      const file = converted[index]
+      try {
+        const out = await imageWorker().convert(file, isHeicName(file.name), {
+          mime: format.mime,
+          quality: options.quality,
+          maxSize: options.maxSize,
+        })
+        outcomes.set(index, { size: out.data.byteLength, width: out.width, height: out.height, keptOriginal: out.keptOriginal })
+        return out.data
+      } catch (e) {
+        outcomes.set(index, { error: (e as Error).message })
+        return null
+      } finally {
+        setRun({ status: 'running', done: outcomes.size, total })
+      }
+    }
+    try {
+      if (plan.items.length === 1) {
+        const [item] = plan.items
+        const data = await encode(item.index)
+        if (data) downloadBlob(new Blob([data as Uint8Array<ArrayBuffer>], { type: format.mime }), item.outputName, format.mime)
+      } else {
+        const chunks = await zipLazy(plan.items.map((item) => ({ name: item.outputName, read: () => encode(item.index) })))
+        if ([...outcomes.values()].some((o) => !('error' in o))) {
+          downloadBlob(new Blob(chunks as Uint8Array<ArrayBuffer>[]), 'images converties.zip', 'application/zip')
+        }
+      }
+      setRun({ status: 'done', outcomes, files: converted })
+    } catch (e) {
+      setRun({ status: 'error', message: `La conversion a échoué : ${(e as Error).message}` })
+    }
+  }
+
+  const results = outcomes ? [...outcomes.values()] : []
+  const failed = results.filter((o) => 'error' in o).length
+  const after = results.reduce((n, o) => n + ('size' in o ? o.size : 0), 0)
+  const beforeOk = outcomes ? plan.items.filter((i) => outcomes.get(i.index) && !('error' in outcomes.get(i.index)!)).reduce((n, i) => n + files[i.index].size, 0) : 0
+
+  return (
+    <div className="space-y-8">
+      <Step n={1} title="Les images">
+        <FileDropZone
+          label="Images"
+          extensions={INPUT_EXTENSIONS}
+          icon={ImageIcon}
+          multiple
+          onFiles={addFiles}
+          busy={busy}
+          detail={files.length > 0 && `${plural(files.length, 'fichier')}, ${formatSize(files.reduce((n, f) => n + f.size, 0))}`}
+        />
+        <p className="text-sm text-muted-foreground">
+          JPG, PNG, WebP, GIF, BMP, AVIF, et HEIC (photos d’iPhone). Le HEIC est lu grâce à{' '}
+          <a href="https://github.com/strukturag/libheif" target="_blank" rel="noreferrer" className="underline">
+            libheif
+          </a>{' '}
+          (licence LGPL-3.0).
+        </p>
+        {files.length > 0 && (
+          <Button variant="ghost" size="sm" onClick={() => (setFiles([]), setRun({ status: 'idle' }))} disabled={busy}>
+            <Trash2 /> Vider la liste
+          </Button>
+        )}
+      </Step>
+
+      {files.length > 0 && (
+        <>
+          <Step n={2} title="Le résultat">
+            <div className="grid gap-4 sm:grid-cols-3">
+              <div className="space-y-1.5">
+                <Label htmlFor="image-format">Format</Label>
+                <select id="image-format" value={options.format} onChange={(e) => set('format', e.target.value as OutputFormat)} className={selectClass}>
+                  {Object.entries(FORMATS).map(([value, f]) => (
+                    <option key={value} value={value}>
+                      {f.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="image-size">Taille</Label>
+                <select id="image-size" value={options.maxSize} onChange={(e) => set('maxSize', Number(e.target.value))} className={selectClass}>
+                  {SIZES.map((s) => (
+                    <option key={s.value} value={s.value}>
+                      {s.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              {format.lossy && (
+                <div className="space-y-1.5">
+                  <Label htmlFor="image-quality">Qualité</Label>
+                  <select id="image-quality" value={options.quality} onChange={(e) => set('quality', Number(e.target.value))} className={selectClass}>
+                    {QUALITIES.map((q) => (
+                      <option key={q.value} value={q.value}>
+                        {q.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+            </div>
+            <p className="text-sm text-muted-foreground">
+              Les images ne sont jamais agrandies. Les informations de la photo (date de prise de vue, appareil, lieu) ne sont pas gardées :
+              pratique pour partager une photo sans dévoiler où elle a été prise. Si une image est déjà plus légère dans le même format et à
+              la même taille, elle est gardée telle quelle.
+            </p>
+          </Step>
+
+          <Step n={3} title="Aperçu">
+            {plan.skipped.length > 0 && (
+              <Alert>
+                <AlertTitle>Laissé{plan.skipped.length > 1 ? 's' : ''} de côté</AlertTitle>
+                <AlertDescription>
+                  {plan.skipped.map((s) => `« ${s} »`).join(', ')} : ce n’est pas une image que l’outil sait lire.
+                </AlertDescription>
+              </Alert>
+            )}
+            {plan.heicCount > 0 && !outcomes && (
+              <p className="text-sm text-muted-foreground">
+                {plural(plan.heicCount, 'photo')} HEIC : le décodeur (environ 3 Mo) est téléchargé la première fois, puis gardé pour le hors ligne.
+              </p>
+            )}
+
+            <div className="max-h-[28rem] overflow-auto rounded-md border">
+              <Table>
+                <TableHeader className="sticky top-0 bg-background">
+                  <TableRow>
+                    <TableHead>Image</TableHead>
+                    <TableHead className="w-6" aria-label="devient" />
+                    <TableHead>Résultat</TableHead>
+                    <TableHead className="w-56">Taille</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {plan.items.map((item) => {
+                    const outcome = outcomes?.get(item.index)
+                    return (
+                      <TableRow key={item.index}>
+                        <TableCell className="font-mono text-xs text-muted-foreground">{item.name}</TableCell>
+                        <TableCell>
+                          <ArrowRight className="size-3.5 text-muted-foreground" aria-hidden />
+                        </TableCell>
+                        <TableCell className="space-x-2 font-mono text-xs">
+                          <span>{item.outputName}</span>
+                          {item.deduped && <Badge variant="secondary">Doublon renommé</Badge>}
+                        </TableCell>
+                        <TableCell className="text-xs">
+                          {!outcome ? (
+                            <span className="text-muted-foreground">{formatSize(files[item.index].size)}</span>
+                          ) : 'error' in outcome ? (
+                            <Badge variant="destructive">Échec : {outcome.error}</Badge>
+                          ) : (
+                            <span>
+                              {formatSize(files[item.index].size)} → {formatSize(outcome.size)}{' '}
+                              <span className="text-muted-foreground">
+                                ({outcome.width}×{outcome.height}
+                                {outcome.keptOriginal && ', original gardé'})
+                              </span>
+                            </span>
+                          )}
+                        </TableCell>
+                      </TableRow>
+                    )
+                  })}
+                </TableBody>
+              </Table>
+            </div>
+
+            <Button onClick={convert} disabled={!plan.ready || busy}>
+              {busy ? <Loader2 className="animate-spin" /> : <Download />}
+              {run.status === 'running'
+                ? `Conversion… ${run.done}/${run.total}`
+                : plan.items.length === 1
+                  ? `Convertir et télécharger ${plan.items[0].outputName}`
+                  : `Convertir et télécharger le ZIP (${plural(plan.items.length, 'image')})`}
+            </Button>
+
+            {outcomes && failed < results.length && (
+              <Alert>
+                <CheckCircle2 />
+                <AlertTitle>
+                  {plural(results.length - failed, 'image')} convertie{results.length - failed > 1 ? 's' : ''} : {formatSize(beforeOk)} →{' '}
+                  {formatSize(after)}
+                </AlertTitle>
+                <AlertDescription>
+                  {after < beforeOk ? `${Math.round((1 - after / beforeOk) * 100)} % plus léger.` : 'Pas plus léger : essaie une taille plus petite ou une qualité plus légère.'}
+                </AlertDescription>
+              </Alert>
+            )}
+            {outcomes && failed > 0 && (
+              <Alert variant="destructive">
+                <AlertTitle>
+                  {failed > 1 ? `${failed} images n’ont pas pu être converties` : 'Une image n’a pas pu être convertie'}
+                </AlertTitle>
+                <AlertDescription>
+                  {failed < results.length ? 'Elles ne sont pas dans le ZIP.' : 'Rien n’a été téléchargé.'} Le détail est dans le tableau.
+                </AlertDescription>
+              </Alert>
+            )}
+            {run.status === 'error' && (
+              <Alert variant="destructive">
+                <AlertTitle>Ça n’a pas marché</AlertTitle>
+                <AlertDescription>{run.message}</AlertDescription>
+              </Alert>
+            )}
+          </Step>
+        </>
+      )}
+    </div>
+  )
+}

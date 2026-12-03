@@ -174,6 +174,20 @@ Une option « Ranger dans des dossiers » dans le renommage et dans la découpe 
 - En ZIP, les dossiers sont dans le ZIP. Directement dans un dossier (Chrome et Edge), les sous-dossiers sont créés, et le contenu des sous-dossiers existants est pris en compte pour éviter d'écraser un fichier. Un fichier qui porte déjà le nom d'un dossier à créer bloque, avec une explication.
 - L'annulation remet les fichiers à la racine et supprime les dossiers créés, s'ils sont vides.
 
+### Convertir et compresser des images ✅
+
+Un onglet à part, « Convertir des images ». On ajoute des images (glisser-déposer ou clic, plusieurs d'un coup) : JPG, PNG, WebP, GIF, BMP, AVIF et HEIC (photos d'iPhone).
+
+- Format de sortie : JPG, WebP ou PNG (sans perte). Qualité au choix pour JPG et WebP : haute, équilibrée ou légère.
+- Taille : d'origine, ou réduite pour que le plus grand côté fasse 2560, 1920, 1280 ou 800 pixels. Une image n'est jamais agrandie ni déformée.
+- La rotation indiquée par l'appareil est appliquée. Les informations de la photo (date, appareil, lieu) ne sont pas gardées, ce qui évite de dévoiler où une photo a été prise.
+- En JPG, la transparence devient un fond blanc.
+- Si une image est déjà plus légère dans le même format et à la même taille, elle est gardée telle quelle.
+- Le nom est gardé, seule l'extension change. Deux images au même nom (« IMG_1.HEIC » et « IMG_1.jpg ») donnent « IMG_1.jpg » et « IMG_1 (2).jpg ».
+- Une seule image se télécharge directement, plusieurs dans un ZIP. Après la conversion, le tableau montre la taille avant et après, et les dimensions de chaque image, avec le gain total.
+- Une image illisible est signalée dans le tableau et laissée hors du ZIP, sans bloquer les autres. Les fichiers qui ne sont pas des images sont refusés à l'ajout.
+- Le HEIC passe par libheif (licence LGPL-3.0, mentionnée dans l'outil), car seul Safari sait le lire. Ce décodeur (environ 3 Mo) n'est téléchargé qu'au premier fichier HEIC, puis gardé pour le hors ligne.
+
 ## Fonctionnalités proposées
 
 ### Autour du PDF
@@ -197,7 +211,7 @@ Une option « Ranger dans des dossiers » dans le renommage et dans la découpe 
 
 ### Images
 
-- 📋 **Convertir et compresser** : HEIC vers JPG, redimensionner pour le web.
+- ✅ **Convertir et compresser** : fait, voir « Convertir et compresser des images » plus haut.
 
 ### Plus tard, avec un petit serveur
 

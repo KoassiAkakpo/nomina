@@ -24,4 +24,11 @@ describe('zipLazy', () => {
     expect(new TextDecoder().decode(files['Séminaire 002.txt'])).toBe('deux')
     expect(progress).toEqual([1, 2])
   })
+  it('laisse de côté un fichier dont la lecture renvoie null', async () => {
+    const chunks = await zipLazy([
+      { name: 'a.txt', read: async () => new TextEncoder().encode('a') },
+      { name: 'illisible.txt', read: async () => null },
+    ])
+    expect(Object.keys(unzipSync(new Uint8Array(await new Blob(chunks as Uint8Array<ArrayBuffer>[]).arrayBuffer())))).toEqual(['a.txt'])
+  })
 })

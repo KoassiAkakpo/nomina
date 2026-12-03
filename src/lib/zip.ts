@@ -14,8 +14,8 @@ export function zipFiles(files: OutputFile[]): Uint8Array {
 
 export interface LazyEntry {
   name: string
-  /** Lu au dernier moment, un fichier à la fois. */
-  read: () => Promise<Uint8Array>
+  /** Lu au dernier moment, un fichier à la fois. null : le fichier est laissé de côté (illisible, par exemple). */
+  read: () => Promise<Uint8Array | null>
 }
 
 /**
@@ -31,9 +31,12 @@ export async function zipLazy(entries: LazyEntry[], onProgress?: (done: number, 
   })
 
   for (const [i, entry] of entries.entries()) {
-    const file = new ZipPassThrough(entry.name)
-    zip.add(file)
-    file.push(await entry.read(), true)
+    const data = await entry.read()
+    if (data) {
+      const file = new ZipPassThrough(entry.name)
+      zip.add(file)
+      file.push(data, true)
+    }
     if (failure) throw failure
     onProgress?.(i + 1, entries.length)
   }

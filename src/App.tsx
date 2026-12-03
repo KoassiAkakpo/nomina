@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { BatchRenamePage } from '@/features/batch-rename/BatchRenamePage'
+import { ImageConvertPage } from '@/features/image-convert/ImageConvertPage'
 import { PdfMergePage } from '@/features/pdf-merge/PdfMergePage'
 import { PdfSplitPage } from '@/features/pdf-split/PdfSplitPage'
 import { cn } from '@/lib/utils'
@@ -8,6 +9,7 @@ const TOOLS = [
   { id: 'pdf-split', label: 'Découper un PDF', Page: PdfSplitPage },
   { id: 'pdf-merge', label: 'Fusionner et organiser', Page: PdfMergePage },
   { id: 'batch-rename', label: 'Renommer des fichiers', Page: BatchRenamePage },
+  { id: 'image-convert', label: 'Convertir des images', Page: ImageConvertPage },
 ] as const
 
 type ToolId = (typeof TOOLS)[number]['id']

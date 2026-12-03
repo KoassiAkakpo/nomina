@@ -14,6 +14,16 @@ export default defineConfig({
       workbox: {
         // .mjs pour le worker de pdf.js, sinon le mode « d'après le texte » ne marche pas hors ligne.
         globPatterns: ['**/*.{js,mjs,css,html,ico,png,svg,webmanifest}'],
+        // Le décodeur HEIC (libheif, ~3 Mo) n'est pas précaché : il est téléchargé au premier fichier
+        // HEIC, puis gardé en cache pour le hors ligne.
+        globIgnores: ['**/heic-to-*.js'],
+        runtimeCaching: [
+          {
+            urlPattern: /\/assets\/heic-to-[^/]*\.js$/,
+            handler: 'CacheFirst',
+            options: { cacheName: 'nomina-heic', expiration: { maxEntries: 2 } },
+          },
+        ],
       },
       includeAssets: ['favicon.svg', 'favicon.ico', 'apple-touch-icon-180x180.png'],
       manifest: {
