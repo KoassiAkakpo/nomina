@@ -1,6 +1,7 @@
 import {
   AlertTriangle,
   CheckCircle2,
+  CopyX,
   Download,
   FileDown,
   FileSpreadsheet,
@@ -42,6 +43,7 @@ import {
 import { BUILTIN_VARIABLES, buildRenamePlan, DEFAULT_OPTIONS, FOLDER_PRESETS, PRESETS, type RenameOptions, type SortOrder } from './plan'
 import { defaultExcelTemplate, guessKeyColumn } from './excel'
 import { RenameTable } from './RenameTable'
+import { DuplicatesPanel } from './DuplicatesPanel'
 import { UndoFromLog } from './UndoFromLog'
 
 type Source = { kind: 'directory'; listing: DirectoryListing } | { kind: 'files'; files: File[] }
@@ -76,9 +78,9 @@ export function BatchRenamePage() {
   const [options, setOptions] = useState<RenameOptions>(DEFAULT_OPTIONS)
   const [run, setRun] = useState<Run>({ status: 'idle' })
   const [dragging, setDragging] = useState(false)
-  // Annuler un ancien renommage avec son journal, à la place des étapes du renommage.
-  const [undoOpen, setUndoOpen] = useState(false)
-  const [undoBusy, setUndoBusy] = useState(false)
+  // Un outil à la place des étapes du renommage : annuler un ancien renommage, ou chercher les doublons.
+  const [panel, setPanel] = useState<'annuler' | 'doublons' | null>(null)
+  const [panelBusy, setPanelBusy] = useState(false)
 
   const [naming, setNaming] = useState<Naming>('modele')
   const [workbook, setWorkbook] = useState<LoadedWorkbook | null>(null)
@@ -104,7 +106,7 @@ export function BatchRenamePage() {
   )
   // En mode Excel, l'aperçu attend le fichier Excel.
   const showPlan = naming === 'modele' || Boolean(excel)
-  const busy = run.status === 'running' || undoBusy
+  const busy = run.status === 'running' || panelBusy
 
   const setOption = <K extends keyof RenameOptions>(key: K, value: RenameOptions[K]) => setOptions((o) => ({ ...o, [key]: value }))
 
@@ -113,7 +115,7 @@ export function BatchRenamePage() {
       const listing = await pickDirectory()
       if (!listing) return
       setSource({ kind: 'directory', listing })
-      setUndoOpen(false)
+      setPanel(null)
       setRun({ status: 'idle' })
     } catch (e) {
       setRun({ status: 'error', message: `Impossible d’ouvrir le dossier : ${(e as Error).message}` })
@@ -124,7 +126,7 @@ export function BatchRenamePage() {
     const added = Array.from(list ?? []).filter((f) => !isIgnoredFile(f.name))
     if (added.length === 0) return
     setSource((s) => ({ kind: 'files', files: [...(s?.kind === 'files' ? s.files : []), ...added] }))
-    setUndoOpen(false)
+    setPanel(null)
     setRun({ status: 'idle' })
   }
 
@@ -272,24 +274,50 @@ export function BatchRenamePage() {
                 <>{plural(files.length, 'fichier')} importé{files.length > 1 ? 's' : ''}</>
               )}
             </span>
-            <Button variant="ghost" size="sm" onClick={() => (setSource(null), setRun({ status: 'idle' }), setUndoOpen(false))} disabled={busy}>
+            <Button variant="ghost" size="sm" onClick={() => (setSource(null), setRun({ status: 'idle' }), setPanel(null))} disabled={busy}>
               <Trash2 /> Vider la liste
             </Button>
-            {source.kind === 'directory' && (
-              <Button variant="outline" size="sm" onClick={() => (setUndoOpen((o) => !o), setRun({ status: 'idle' }))} disabled={busy}>
-                {undoOpen ? <PenLine /> : <History />}
-                {undoOpen ? 'Revenir au renommage' : 'Annuler un renommage précédent'}
+            {panel ? (
+              <Button variant="outline" size="sm" onClick={() => setPanel(null)} disabled={busy}>
+                <PenLine /> Revenir au renommage
               </Button>
+            ) : (
+              <>
+                {files.length > 1 && (
+                  <Button variant="outline" size="sm" onClick={() => (setPanel('doublons'), setRun({ status: 'idle' }))} disabled={busy}>
+                    <CopyX /> Chercher les doublons
+                  </Button>
+                )}
+                {source.kind === 'directory' && (
+                  <Button variant="outline" size="sm" onClick={() => (setPanel('annuler'), setRun({ status: 'idle' }))} disabled={busy}>
+                    <History /> Annuler un renommage précédent
+                  </Button>
+                )}
+              </>
             )}
           </div>
         )}
       </Step>
 
-      {source?.kind === 'directory' && undoOpen && (
-        <UndoFromLog listing={source.listing} onChanged={() => reload(source.listing.handle)} onBusy={setUndoBusy} />
+      {source?.kind === 'directory' && panel === 'annuler' && (
+        <UndoFromLog listing={source.listing} onChanged={() => reload(source.listing.handle)} onBusy={setPanelBusy} />
+      )}
+      {source && panel === 'doublons' && (
+        <DuplicatesPanel
+          files={files}
+          listing={source.kind === 'directory' ? source.listing : undefined}
+          onRemove={(indices) => {
+            const removed = new Set(indices)
+            setSource((s) => (s?.kind === 'files' ? { kind: 'files', files: s.files.filter((_, i) => !removed.has(i)) } : s))
+          }}
+          onChanged={async () => {
+            if (source.kind === 'directory') await reload(source.listing.handle)
+          }}
+          onBusy={setPanelBusy}
+        />
       )}
 
-      {source && files.length > 0 && !undoOpen && (
+      {source && files.length > 0 && !panel && (
         <>
           <Step n={2} title="Le nouveau nom">
             <fieldset className="space-y-2">

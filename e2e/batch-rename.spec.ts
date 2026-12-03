@@ -6,6 +6,8 @@ import { utils, write } from 'xlsx'
 declare global {
   interface Window {
     showDirectoryPicker?: () => Promise<FileSystemDirectoryHandle>
+    /** Fichiers du dossier simulé, si un test veut autre chose que le contenu par défaut. */
+    opfsSeed?: [string, string][]
   }
 }
 
@@ -72,7 +74,8 @@ test.describe('renommage sur place (File System Access API)', () => {
         if (sessionStorage.getItem('opfs-pret')) return root
         sessionStorage.setItem('opfs-pret', '1')
         for await (const name of root.keys()) await root.removeEntry(name, { recursive: true })
-        for (const [name, text] of [['IMG_2.txt', 'deux'], ['IMG_1.txt', 'un'], ['.DS_Store', 'mac']]) {
+        const seed = window.opfsSeed ?? [['IMG_2.txt', 'deux'], ['IMG_1.txt', 'un'], ['.DS_Store', 'mac']]
+        for (const [name, text] of seed) {
           const writable = await (await root.getFileHandle(name, { create: true })).createWritable()
           await writable.write(text)
           await writable.close()
@@ -194,6 +197,46 @@ test.describe('renommage sur place (File System Access API)', () => {
     // Le dossier a été relu : relancer ne referait rien.
     await expect(page.getByText('0 fichier à remettre à son ancien nom, 2 déjà remis, 1 introuvable.')).toBeVisible()
   })
+
+  test('met les doublons de côté dans un dossier, puis annule', async ({ page }) => {
+    await page.addInitScript(() => {
+      window.opfsSeed = [['a.txt', 'même'], ['b.txt', 'autre'], ['copie de a.txt', 'même'], ['IMG_1.txt', 'un']]
+    })
+    await openTool(page)
+    await page.getByRole('button', { name: 'Choisir un dossier' }).click()
+    await page.getByRole('button', { name: 'Chercher les doublons' }).click()
+    await page.getByRole('button', { name: 'Chercher parmi 4 fichiers' }).click()
+    await expect(page.getByText('1 groupe de fichiers identiques : 1 doublon à écarter (5 octets).')).toBeVisible()
+
+    await page.getByRole('button', { name: 'Mettre 1 doublon de côté dans « Doublons »' }).click()
+    await expect(page.getByText('1 doublon déplacé dans « Doublons »')).toBeVisible()
+    expect(await tree(page)).toEqual(['Doublons/', 'Doublons/copie de a.txt', 'IMG_1.txt', 'Photo 002.txt/', 'a.txt', 'b.txt'])
+
+    await page.getByRole('button', { name: 'Annuler', exact: true }).click()
+    await expect(page.getByText('Doublons remis à leur place')).toBeVisible()
+    expect(await tree(page)).toEqual(['IMG_1.txt', 'Photo 002.txt/', 'a.txt', 'b.txt', 'copie de a.txt'])
+  })
+})
+
+test('retire les doublons de la liste avant le ZIP', async ({ page }) => {
+  await openTool(page)
+  await page.getByLabel('Ajouter des fichiers').setInputFiles([file('a.txt', 'x'), file('b.txt', 'x'), file('c.txt', 'y'), file('d.txt', 'x')])
+  await page.getByRole('button', { name: 'Chercher les doublons' }).click()
+  await page.getByRole('button', { name: 'Chercher parmi 4 fichiers' }).click()
+  await expect(page.getByText('1 groupe de fichiers identiques : 2 doublons à écarter (2 octets).')).toBeVisible()
+  await expect(page.getByRole('radio', { name: /a\.txt/ })).toBeChecked()
+
+  await page.getByRole('radio', { name: /d\.txt/ }).check()
+  await page.getByRole('button', { name: 'Retirer 2 doublons de la liste' }).click()
+  await expect(page.getByText('2 doublons retirés de la liste')).toBeVisible()
+  await expect(page.getByText('2 fichiers importés')).toBeVisible()
+
+  await page.getByRole('button', { name: 'Revenir au renommage' }).click()
+  await page.getByLabel('Modèle de nom').fill('{nom}')
+  const downloadPromise = page.waitForEvent('download')
+  await page.getByRole('button', { name: 'Télécharger le ZIP (2 fichiers)' }).click()
+  const files = unzipSync(new Uint8Array(await readFile(await (await downloadPromise).path())))
+  expect(Object.keys(files).sort()).toEqual(['c.txt', 'd.txt'])
 })
 
 test('range les fichiers du ZIP dans des dossiers', async ({ page }) => {

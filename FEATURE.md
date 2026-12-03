@@ -122,6 +122,16 @@ Règles :
 - Le renommage se fait en deux temps (nom temporaire, puis nom final). Échanger deux noms ou ne changer que la casse marche donc sans souci. Si une étape échoue, tout est remis comme avant.
 - Avec « Ajouter un dossier », les fichiers des sous-dossiers sont tous mis à plat dans le ZIP.
 
+### Chercher les doublons ✅
+
+Dans l'outil de renommage, dès qu'il y a au moins deux fichiers : bouton « Chercher les doublons ». Il trouve les fichiers au contenu identique, quel que soit leur nom.
+
+- Seuls les fichiers qui ont la même taille qu'un autre sont lus, un à la fois. Leur contenu est comparé par une empreinte (SHA-256) calculée dans le navigateur : rien n'est envoyé. Les fichiers vides sont ignorés.
+- Chaque groupe de fichiers identiques s'affiche avec la date de modification de chaque fichier. Le plus ancien est gardé par défaut, on peut en choisir un autre.
+- Le résumé donne le nombre de doublons et la place qu'ils prennent.
+- **Dans un dossier** (Chrome et Edge) : les doublons sont déplacés dans un sous-dossier « Doublons », rien n'est supprimé. Un dossier « Doublons » existant est réutilisé, sans écraser ce qu'il contient. On peut annuler juste après (le dossier est supprimé s'il est vide) ou télécharger le journal CSV, qui sert aussi à « Annuler un renommage précédent ».
+- **Fichiers importés** : les doublons sont retirés de la liste, ils ne seront pas dans le ZIP. Les fichiers d'origine ne changent pas.
+
 ### Annuler un renommage précédent ✅
 
 Dans le mode « Renommer directement dans un dossier », après avoir choisi le dossier : bouton « Annuler un renommage précédent ». On ajoute le journal CSV téléchargé après le renommage, et chaque fichier reprend son ancien nom.
@@ -162,7 +172,7 @@ Une option « Ranger dans des dossiers » dans le renommage et dans la découpe 
 - ✅ **Renommer à partir d'un fichier Excel** : fait, dans l'outil de renommage.
 - ✅ **Ranger dans des dossiers selon un modèle** : fait, dans le renommage et dans la découpe, voir « Ranger dans des dossiers » plus haut.
 - ✅ **Historique et annulation** : fait, juste après le renommage ou plus tard avec le journal CSV, voir « Annuler un renommage précédent » plus haut.
-- 📋 **Détecter les doublons** : même contenu, noms différents.
+- ✅ **Détecter les doublons** : fait, voir « Chercher les doublons » plus haut.
 - 📋 **Modèles sauvegardés** : retrouver ses modèles préférés d'une session à l'autre.
 - 📋 **Variables issues des photos** : date de prise de vue, appareil (données EXIF).
 
