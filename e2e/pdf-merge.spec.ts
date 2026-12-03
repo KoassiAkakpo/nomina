@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test'
+import { unzipSync } from 'fflate'
 import { readFile } from 'node:fs/promises'
 import { PDFDocument } from 'pdf-lib'
 
@@ -247,4 +248,59 @@ test('pose une signature sur la dernière page', async ({ page }) => {
   const doc = await PDFDocument.load(await readFile(await (await downloadPromise).path()))
   const images = doc.getPages().map((p) => (p.node.Resources()?.toString().match(/\/XObject/g) ?? []).length)
   expect(images).toEqual([0, 0, 1])
+})
+
+/** Largeur et hauteur d'un JPEG, lues dans son en-tête SOF. */
+function jpegSize(data: Uint8Array) {
+  const view = Buffer.from(data)
+  for (let i = 2; i < view.length; ) {
+    const marker = view.readUInt16BE(i)
+    if (marker >= 0xffc0 && marker <= 0xffc2) return { width: view.readUInt16BE(i + 7), height: view.readUInt16BE(i + 5) }
+    i += 2 + view.readUInt16BE(i + 2)
+  }
+  throw new Error('pas d’en-tête SOF')
+}
+
+test('ajoute une photo comme une page A4, puis exporte les pages en images', async ({ page }) => {
+  await page.goto('/')
+  await page.getByRole('tab', { name: 'Fusionner et organiser' }).click()
+  // Une « photo de reçu » en largeur, faite par le navigateur.
+  const base64 = await page.evaluate(async () => {
+    const canvas = new OffscreenCanvas(600, 400)
+    const ctx = canvas.getContext('2d')!
+    ctx.fillStyle = '#e8e2d0'
+    ctx.fillRect(0, 0, 600, 400)
+    ctx.fillStyle = '#222'
+    ctx.font = '40px sans-serif'
+    ctx.fillText('Reçu n° 42', 40, 80)
+    const bytes = new Uint8Array(await (await canvas.convertToBlob({ type: 'image/jpeg', quality: 0.9 })).arrayBuffer())
+    return btoa(String.fromCharCode(...bytes))
+  })
+  await page.getByLabel('Fichiers PDF ou images').setInputFiles([
+    { name: 'Contrat.pdf', mimeType: 'application/pdf', buffer: await makePdf(2, 300) },
+    { name: 'reçu.jpg', mimeType: 'image/jpeg', buffer: Buffer.from(base64, 'base64') },
+  ])
+  const files = page.getByRole('list', { name: 'Fichiers ajoutés' })
+  await expect(files.getByRole('listitem').filter({ hasText: 'reçu.jpg' })).toContainText('1 page')
+  const pages = page.getByRole('list', { name: 'Pages' }).getByRole('listitem')
+  await expect(pages).toHaveCount(3)
+  await expect(pages.nth(2).locator('img')).toBeVisible()
+
+  const pdfDownload = page.waitForEvent('download')
+  await page.getByRole('button', { name: 'Télécharger le PDF' }).click()
+  const doc = await PDFDocument.load(await readFile(await (await pdfDownload).path()))
+  // La photo est en largeur : A4 paysage.
+  expect(doc.getPage(2).getSize()).toEqual({ width: 841.89, height: 595.28 })
+
+  await page.getByLabel('Format', { exact: true }).selectOption('JPG')
+  await page.getByLabel('Résolution').selectOption('150 dpi (écran, e-mail)')
+  const zipDownload = page.waitForEvent('download')
+  await page.getByRole('button', { name: 'Télécharger les pages en images (ZIP)' }).click()
+  const zip = await zipDownload
+  expect(zip.suggestedFilename()).toBe('Contrat - fusionné - pages.zip')
+  const images = unzipSync(new Uint8Array(await readFile(await zip.path())))
+  expect(Object.keys(images)).toEqual(['Contrat - fusionné - page 01.jpg', 'Contrat - fusionné - page 02.jpg', 'Contrat - fusionné - page 03.jpg'])
+  // 300 × 200 points à 150 dpi : 625 × 417 pixels.
+  expect(jpegSize(images['Contrat - fusionné - page 01.jpg'])).toEqual({ width: 625, height: 417 })
+  expect(jpegSize(images['Contrat - fusionné - page 03.jpg'])).toEqual({ width: 1754, height: 1241 })
 })

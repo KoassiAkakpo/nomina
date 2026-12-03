@@ -226,7 +226,8 @@ export function PdfSplitPage() {
         pdf.bytes,
         items.map((i) => i.range!),
         items.map((i) => i.path),
-        proxy((done: number, total: number) => setGeneration({ status: 'running', done, total })),
+        // Le dernier message du worker peut arriver après la fin : il ne doit pas relancer l'indicateur.
+        proxy((done: number, total: number) => setGeneration((g) => (g.status === 'running' ? { status: 'running', done, total } : g))),
       )
       downloadBlob(zip as Uint8Array<ArrayBuffer>, `${pdfName} - découpé.zip`, 'application/zip')
       setGeneration({ status: 'idle' })

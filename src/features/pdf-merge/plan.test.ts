@@ -4,6 +4,9 @@ import {
   checkStamps,
   clickSelect,
   DEFAULT_STAMPS,
+  MAX_RENDER_SIDE,
+  pageImageNames,
+  renderScale,
   defaultOutputName,
   movePage,
   movePages,
@@ -169,5 +172,18 @@ describe('checkStamps', () => {
       pages: 'derniere',
     })
     expect(checkStamps({ ...DEFAULT_STAMPS, image: { ...image, widthCm: 40 } }, date).errors.image).toMatch(/entre 0,5 et 25 cm/)
+  })
+})
+
+describe('pages en images', () => {
+  it('nomme les images dans l’ordre des pages', () => {
+    expect(pageImageNames('Contrat', 3, '.jpg')).toEqual(['Contrat - page 01.jpg', 'Contrat - page 02.jpg', 'Contrat - page 03.jpg'])
+    expect(pageImageNames('Rapport', 120, '.png')[0]).toBe('Rapport - page 001.png')
+  })
+
+  it('rend à la résolution voulue, sans dépasser la taille qu’un navigateur sait dessiner', () => {
+    expect(renderScale(595, 842, 150)).toBeCloseTo(150 / 72)
+    // A0 (2384 × 3370 pt) à 300 dpi ferait plus de 14 000 pixels : ramené à 8000.
+    expect(renderScale(2384, 3370, 300) * 3370).toBeCloseTo(MAX_RENDER_SIDE)
   })
 })

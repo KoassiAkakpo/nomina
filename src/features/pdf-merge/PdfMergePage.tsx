@@ -1,5 +1,5 @@
 import { proxy } from 'comlink'
-import { ArrowLeft, ArrowLeftToLine, ArrowRight, ArrowRightToLine, Download, FileText, Loader2, RotateCcw, RotateCw, Trash2, Undo2, X } from 'lucide-react'
+import { ArrowLeft, ArrowLeftToLine, ArrowRight, ArrowRightToLine, Download, FileText, ImageIcon, Images, Loader2, RotateCcw, RotateCw, Trash2, Undo2, X } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from 'react'
 import { FileDropZone } from '@/components/FileDropZone'
 import { Step } from '@/components/Step'
@@ -9,12 +9,15 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { plural } from '@/lib/format'
 import { describePdfError } from '@/lib/pdf/errors'
+import { isPageImageName, PAGE_IMAGE_EXTENSIONS } from '@/lib/pdf/image-page'
+import { zipFiles, type OutputFile } from '@/lib/zip'
 import { splitExtension } from '@/lib/template'
 import { cn } from '@/lib/utils'
 import { downloadBlob } from '@/platform/download'
 import { loadStampFonts } from '@/platform/fonts'
 import { stampFonts, stampTexts } from '@/lib/pdf/stamp-layout'
-import { renderThumbnails } from '@/platform/pdfjs'
+import { renderPages, renderThumbnails } from '@/platform/pdfjs'
+import { imageWorker } from '@/workers/image'
 import { pdfWorker } from '@/workers/pdf'
 import {
   buildMergePlan,
@@ -22,6 +25,11 @@ import {
   clickSelect,
   DEFAULT_STAMPS,
   defaultOutputName,
+  IMAGE_EXPORT_FORMATS,
+  IMAGE_EXPORT_RESOLUTIONS,
+  pageImageNames,
+  renderScale,
+  type ImageExportFormat,
   movePage,
   movePages,
   movePagesToEdge,
@@ -46,7 +54,24 @@ type ReadyEntry = Extract<Entry, { status: 'ready' }>
 /** Type des données glissées d'une page à l'autre dans la grille. */
 const PAGE_MIME = 'application/x-nomina-page'
 
-type Saving = { status: 'idle' } | { status: 'running'; done: number; total: number } | { status: 'error'; message: string }
+type Saving = { status: 'idle' } | { status: 'running'; label?: string; done: number; total: number } | { status: 'error'; message: string }
+
+/** Assez pour un A4 à 300 dpi : une photo plus grande est réduite avant d'entrer dans le PDF. */
+const IMAGE_PAGE_MAX_SIDE = 3508
+
+/**
+ * Une photo (reçu, document pris au téléphone) devient un PDF d'une page A4. Le worker des images la
+ * décode (HEIC compris, rotation appliquée), la réduit et efface ses métadonnées ; celui des PDF la pose sur la page.
+ */
+async function imageAsPdf(file: File): Promise<Uint8Array> {
+  const png = /\.png$/i.test(file.name)
+  const image = await imageWorker().convert(file, /\.(heic|heif)$/i.test(file.name), {
+    mime: png ? 'image/png' : 'image/jpeg',
+    quality: 0.85,
+    maxSize: IMAGE_PAGE_MAX_SIDE,
+  })
+  return pdfWorker().imageToPdf(image.data, png ? 'png' : 'jpeg')
+}
 
 export function PdfMergePage() {
   const [entries, setEntries] = useState<Entry[]>([])
@@ -55,6 +80,7 @@ export function PdfMergePage() {
   const [name, setName] = useState<string>()
   const [saving, setSaving] = useState<Saving>({ status: 'idle' })
   const [stamps, setStamps] = useState<StampSettings>(DEFAULT_STAMPS)
+  const [imageExport, setImageExport] = useState<{ format: ImageExportFormat; dpi: number }>({ format: 'jpeg', dpi: 150 })
   // Date des aperçus. Au moment d'enregistrer, on reprend la date du jour.
   const [today] = useState(() => new Date())
 
@@ -83,14 +109,15 @@ export function PdfMergePage() {
     // Un fichier après l'autre, pour que les pages arrivent dans l'ordre d'ajout.
     for (const { id, file } of fresh) {
       try {
-        const bytes = new Uint8Array(await file.arrayBuffer())
+        const bytes = isPageImageName(file.name) ? await imageAsPdf(file) : new Uint8Array(await file.arrayBuffer())
         const pageCount = await pdfWorker().getPageCount(bytes)
         const entry: ReadyEntry = { id, file, status: 'ready', bytes, pageCount }
         setEntries((list) => list.map((e) => (e.id === id ? entry : e)))
         setPages((list) => [...list, ...pagesOf({ id, name: file.name, pageCount })])
         startThumbnails(id, bytes)
       } catch (e) {
-        setEntries((list) => list.map((x) => (x.id === id ? { id, file, status: 'error', error: describePdfError(e) } : x)))
+        const error = isPageImageName(file.name) ? `Image illisible : ${(e as Error).message}` : describePdfError(e)
+        setEntries((list) => list.map((x) => (x.id === id ? { id, file, status: 'error', error } : x)))
       }
     }
   }
@@ -141,20 +168,57 @@ export function PdfMergePage() {
     }
   }, [stampCheck, plan.specs.length])
 
+  /** Le PDF final, avec ses tampons : à télécharger, ou à rendre en images. */
+  const finalPdf = async () => {
+    const options = checkStamps(stamps, new Date()).options
+    // Arabe, cyrillique, ŋ… : la police qu'il faut est téléchargée (une seule fois) avant l'assemblage.
+    const fonts = options ? await loadStampFonts(stampFonts(plan.specs.length, options)) : undefined
+    return pdfWorker().assemble(
+      ready.map((e) => e.bytes),
+      plan.specs,
+      options,
+      fonts,
+      // Le dernier message du worker peut arriver après la fin : il ne doit pas relancer l'indicateur.
+      proxy((done: number, total: number) => setSaving((s) => (s.status === 'running' && !s.label ? { status: 'running', done, total } : s))),
+    )
+  }
+
+  const exportImages = async () => {
+    if (!plan.ready || !stampCheck.ok) return
+    const format = IMAGE_EXPORT_FORMATS.find((f) => f.value === imageExport.format)!
+    setSaving({ status: 'running', done: 0, total: plan.specs.length })
+    try {
+      const pdf = await finalPdf()
+      const count = plan.specs.length
+      const names = pageImageNames(outputName, count, format.ext)
+      const images: OutputFile[] = []
+      setSaving({ status: 'running', label: 'Pages en images…', done: 0, total: count })
+      await renderPages(
+        pdf,
+        Array.from({ length: count }, (_, i) => i + 1),
+        (width, height) => renderScale(width, height, imageExport.dpi),
+        async (n, canvas) => {
+          const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, format.mime, 0.9))
+          if (!blob) throw new Error('le navigateur n’a pas pu enregistrer l’image (page trop grande ?)')
+          images.push({ name: names[n - 1], data: new Uint8Array(await blob.arrayBuffer()) })
+          setSaving({ status: 'running', label: 'Pages en images…', done: n, total: count })
+        },
+      )
+      if (images.length === 1) downloadBlob(images[0].data as Uint8Array<ArrayBuffer>, images[0].name, format.mime)
+      else downloadBlob(zipFiles(images) as Uint8Array<ArrayBuffer>, `${outputName} - pages.zip`, 'application/zip')
+      setSaving({ status: 'idle' })
+    } catch (e) {
+      setSaving({ status: 'error', message: describePdfError(e) })
+    }
+  }
+
+  const canSave = plan.ready && stampCheck.ok && saving.status !== 'running' && !entries.some((e) => e.status === 'loading')
+
   const save = async () => {
     if (!plan.ready || !stampCheck.ok) return
     setSaving({ status: 'running', done: 0, total: plan.specs.length })
     try {
-      const options = checkStamps(stamps, new Date()).options
-      // Arabe, cyrillique, ŋ… : la police qu'il faut est téléchargée (une seule fois) avant l'assemblage.
-      const fonts = options ? await loadStampFonts(stampFonts(plan.specs.length, options)) : undefined
-      const pdf = await pdfWorker().assemble(
-        ready.map((e) => e.bytes),
-        plan.specs,
-        options,
-        fonts,
-        proxy((done: number, total: number) => setSaving({ status: 'running', done, total })),
-      )
+      const pdf = await finalPdf()
       downloadBlob(pdf as Uint8Array<ArrayBuffer>, plan.fileName, 'application/pdf')
       setSaving({ status: 'idle' })
     } catch (e) {
@@ -165,12 +229,16 @@ export function PdfMergePage() {
   return (
     <div className="space-y-8">
       <Step n={1} title="Les fichiers">
-        <FileDropZone label="Fichiers PDF" extensions={['.pdf']} icon={FileText} multiple onFiles={addFiles} />
+        <FileDropZone label="Fichiers PDF ou images" extensions={['.pdf', ...PAGE_IMAGE_EXTENSIONS]} icon={FileText} multiple onFiles={addFiles} />
         {entries.length > 0 && (
           <ul className="divide-y rounded-md border text-sm" aria-label="Fichiers ajoutés">
             {entries.map((e) => (
               <li key={e.id} className="flex items-center gap-3 px-3 py-2">
-                <FileText className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+                {isPageImageName(e.file.name) ? (
+                  <ImageIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+                ) : (
+                  <FileText className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+                )}
                 <span className="min-w-0 flex-1 truncate" title={e.file.name}>
                   {e.file.name}
                 </span>
@@ -186,7 +254,8 @@ export function PdfMergePage() {
         )}
         <p className="text-sm text-muted-foreground">
           Ajoute un ou plusieurs PDF : leurs pages sont mises bout à bout, dans l’ordre d’ajout. Avec un seul fichier, l’outil sert
-          à réorganiser, faire pivoter ou supprimer des pages.
+          à réorganiser, faire pivoter ou supprimer des pages. Une image (JPG, PNG, WebP, HEIC : un reçu, un document pris au
+          téléphone) devient une page A4, dans le sens de la photo.
         </p>
       </Step>
 
@@ -233,10 +302,57 @@ export function PdfMergePage() {
               {plural(plan.specs.length, 'page')}
               {plan.deletedCount > 0 && ` (${plan.deletedCount} ${plan.deletedCount > 1 ? 'pages supprimées' : 'page supprimée'})`}.
             </p>
-            <Button onClick={save} disabled={!plan.ready || !stampCheck.ok || saving.status === 'running' || entries.some((e) => e.status === 'loading')}>
-              {saving.status === 'running' ? <Loader2 className="animate-spin" /> : <Download />}
-              {saving.status === 'running' ? `Assemblage… ${saving.done}/${saving.total}` : 'Télécharger le PDF'}
+            <Button onClick={save} disabled={!canSave}>
+              {saving.status === 'running' && !saving.label ? <Loader2 className="animate-spin" /> : <Download />}
+              {saving.status === 'running' && !saving.label ? `Assemblage… ${saving.done}/${saving.total}` : 'Télécharger le PDF'}
             </Button>
+            <fieldset className="space-y-3 border-t pt-4">
+              <legend className="sr-only">Les pages en images</legend>
+              <p className="text-sm font-medium" aria-hidden>
+                Ou les pages en images
+              </p>
+              <div className="flex flex-wrap items-end gap-3">
+                <div className="space-y-1">
+                  <Label htmlFor="export-format">Format</Label>
+                  <select
+                    id="export-format"
+                    value={imageExport.format}
+                    onChange={(e) => setImageExport((x) => ({ ...x, format: e.target.value as ImageExportFormat }))}
+                    className="h-9 rounded-md border border-input bg-transparent px-2 text-sm"
+                  >
+                    {IMAGE_EXPORT_FORMATS.map((f) => (
+                      <option key={f.value} value={f.value}>
+                        {f.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="space-y-1">
+                  <Label htmlFor="export-dpi">Résolution</Label>
+                  <select
+                    id="export-dpi"
+                    value={imageExport.dpi}
+                    onChange={(e) => setImageExport((x) => ({ ...x, dpi: Number(e.target.value) }))}
+                    className="h-9 rounded-md border border-input bg-transparent px-2 text-sm"
+                  >
+                    {IMAGE_EXPORT_RESOLUTIONS.map((r) => (
+                      <option key={r.dpi} value={r.dpi}>
+                        {r.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <Button variant="outline" onClick={exportImages} disabled={!canSave}>
+                  {saving.status === 'running' && saving.label ? <Loader2 className="animate-spin" /> : <Images />}
+                  {saving.status === 'running' && saving.label
+                    ? `${saving.label} ${saving.done}/${saving.total}`
+                    : plan.specs.length === 1
+                      ? 'Télécharger l’image'
+                      : `Télécharger les pages en images (ZIP)`}
+                </Button>
+              </div>
+              <p className="text-xs text-muted-foreground">Une image par page, telle qu’elle sera dans le PDF : pivotée, numérotée et tamponnée.</p>
+            </fieldset>
             {saving.status === 'error' && (
               <p role="alert" className="text-sm text-destructive">
                 L’enregistrement a échoué : {saving.message}

@@ -70,13 +70,14 @@ export function extractBookmarks(data: Uint8Array): Promise<Bookmark[]> {
 }
 
 /**
- * Rend les pages demandées (numéros à partir de 1) sur un canvas dont le plus long côté fait `longSide`
- * pixels, et les passe une par une à `onPage`. S'arrête entre deux pages si `signal` est annulé.
+ * Rend les pages demandées (numéros à partir de 1) sur un canvas de la taille voulue (`size`),
+ * et les passe une par une à `onPage`. S'arrête entre deux pages si `signal` est annulé.
  */
 export function renderPages(
   data: Uint8Array,
   pages: number[],
-  longSide: number,
+  /** Côté le plus long en pixels, ou l'échelle d'après la taille de la page en points. */
+  size: number | ((width: number, height: number) => number),
   onPage: (page: number, canvas: HTMLCanvasElement) => Promise<void>,
   signal?: AbortSignal,
 ): Promise<void> {
@@ -85,7 +86,8 @@ export function renderPages(
       if (signal?.aborted) return
       const page = await doc.getPage(p)
       const base = page.getViewport({ scale: 1 })
-      const viewport = page.getViewport({ scale: longSide / Math.max(base.width, base.height) })
+      const scale = typeof size === 'number' ? size / Math.max(base.width, base.height) : size(base.width, base.height)
+      const viewport = page.getViewport({ scale })
       const canvas = document.createElement('canvas')
       canvas.width = Math.ceil(viewport.width)
       canvas.height = Math.ceil(viewport.height)

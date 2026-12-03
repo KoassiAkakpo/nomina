@@ -222,3 +222,32 @@ export function checkStamps(settings: StampSettings, date: Date): StampCheck {
       : undefined
   return { options, errors, ok }
 }
+
+// ---------------------------------------------------------------------------
+// Pages en images
+
+export type ImageExportFormat = 'jpeg' | 'png'
+
+export const IMAGE_EXPORT_FORMATS: { value: ImageExportFormat; label: string; ext: string; mime: string }[] = [
+  { value: 'jpeg', label: 'JPG', ext: '.jpg', mime: 'image/jpeg' },
+  { value: 'png', label: 'PNG (sans perte)', ext: '.png', mime: 'image/png' },
+]
+
+export const IMAGE_EXPORT_RESOLUTIONS = [
+  { dpi: 150, label: '150 dpi (écran, e-mail)' },
+  { dpi: 300, label: '300 dpi (impression)' },
+] as const
+
+/** Au-delà, certains navigateurs refusent de dessiner (une affiche A0 à 300 dpi, par exemple). */
+export const MAX_RENDER_SIDE = 8000
+
+/** Échelle de rendu d'une page (en points) pour la résolution voulue, sans dépasser `MAX_RENDER_SIDE` pixels. */
+export function renderScale(width: number, height: number, dpi: number): number {
+  return Math.min(dpi / 72, MAX_RENDER_SIDE / Math.max(width, height))
+}
+
+/** « Contrat - page 01.jpg », « Contrat - page 02.jpg »… avec assez de chiffres pour garder l'ordre. */
+export function pageImageNames(base: string, count: number, ext: string): string[] {
+  const digits = Math.max(2, String(count).length)
+  return Array.from({ length: count }, (_, i) => `${base} - page ${String(i + 1).padStart(digits, '0')}${ext}`)
+}

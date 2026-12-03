@@ -1,6 +1,7 @@
 import { expose, transfer } from 'comlink'
 import { getPageCount, splitPdf, type PageRange, type ProgressCallback } from '@/lib/pdf/split'
 import { assemblePdf, type PageSpec } from '@/lib/pdf/assemble'
+import { imageToPdf } from '@/lib/pdf/from-image'
 import type { StampFonts, StampOptions } from '@/lib/pdf/stamp'
 import { zipFiles } from '@/lib/zip'
 
@@ -18,6 +19,12 @@ const api = {
     const outputs = await splitPdf(pdf, ranges, onProgress)
     const zip = zipFiles(outputs.map((data, i) => ({ name: names[i], data })))
     return transfer(zip, [zip.buffer as ArrayBuffer])
+  },
+
+  /** Une page A4 avec l'image centrée : une photo de reçu ajoutée à la fusion. */
+  async imageToPdf(data: Uint8Array, format: 'jpeg' | 'png') {
+    const pdf = await imageToPdf(data, format)
+    return transfer(pdf, [pdf.buffer as ArrayBuffer])
   },
 
   /** Fusionne des pages de plusieurs PDF en un seul, avec d'éventuels numéros et tampons. */
