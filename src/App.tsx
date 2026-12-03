@@ -63,6 +63,18 @@ export default function App() {
       >
         <tool.Page />
       </main>
+
+      <footer className="mt-6 px-1 text-center text-xs text-muted-foreground">
+        Conçu par{' '}
+        <a href="mailto:akakpo.koassi@gmail.com" className="underline underline-offset-2 hover:text-foreground">
+          Koassi Akakpo
+        </a>{' '}
+        avec{' '}
+        <a href="https://claude.com/claude-code" target="_blank" rel="noreferrer" className="underline underline-offset-2 hover:text-foreground">
+          Claude Code
+        </a>
+        .
+      </footer>
     </div>
   )
 }
