@@ -23,6 +23,42 @@ function xlsx(rows: unknown[][]) {
   }
 }
 
+/**
+ * Un JPEG réduit à ses métadonnées : bloc EXIF (marque, modèle, date de prise de vue « AAAA:MM:JJ HH:mm:ss »).
+ * Pas d'image dedans, mais c'est tout ce que lit l'outil.
+ */
+function jpegWithExif(name: string, { make, model, date }: { make: string; model: string; date: string }) {
+  const ascii = (s: string) => Buffer.from(s + '\0', 'latin1')
+  const values = [ascii(make), ascii(model), ascii(date)]
+  const dataStart = 8 + (2 + 3 * 12 + 4) + (2 + 12 + 4)
+  const offsets = values.reduce<number[]>((acc, _, i) => [...acc, i === 0 ? dataStart : acc[i - 1] + values[i - 1].length], [])
+  const tiff = Buffer.alloc(dataStart + values.reduce((n, v) => n + v.length, 0))
+  tiff.write('II', 0, 'latin1')
+  tiff.writeUInt16LE(42, 2)
+  tiff.writeUInt32LE(8, 4)
+  const entry = (at: number, tag: number, type: number, count: number, value: number) => {
+    tiff.writeUInt16LE(tag, at)
+    tiff.writeUInt16LE(type, at + 2)
+    tiff.writeUInt32LE(count, at + 4)
+    tiff.writeUInt32LE(value, at + 8)
+  }
+  // IFD0 : Make, Model, pointeur vers le bloc EXIF.
+  tiff.writeUInt16LE(3, 8)
+  entry(10, 0x010f, 2, values[0].length, offsets[0])
+  entry(22, 0x0110, 2, values[1].length, offsets[1])
+  entry(34, 0x8769, 4, 1, 50)
+  // Bloc EXIF : DateTimeOriginal.
+  tiff.writeUInt16LE(1, 50)
+  entry(52, 0x9003, 2, values[2].length, offsets[2])
+  values.forEach((v, i) => v.copy(tiff, offsets[i]))
+
+  const app1 = Buffer.concat([Buffer.from('Exif\0\0', 'latin1'), tiff])
+  const length = Buffer.alloc(2)
+  length.writeUInt16BE(app1.length + 2)
+  const buffer = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe1]), length, app1, Buffer.from([0xff, 0xd9])])
+  return { name, mimeType: 'image/jpeg', buffer }
+}
+
 async function openTool(page: Page) {
   await page.goto('/')
   await page.getByRole('tab', { name: 'Renommer des fichiers' }).click()
@@ -330,4 +366,26 @@ test('enregistre un modèle et le retrouve après un rechargement', async ({ pag
   await page.getByRole('button', { name: 'Oublier le modèle « Gorée Institute {n:001} »' }).click()
   await expect(page.getByRole('button', { name: 'Gorée Institute {n:001}', exact: true })).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Enregistrer ce modèle' }).first()).toBeEnabled()
+})
+
+test('nomme et range des photos d’après leur date de prise de vue et leur appareil', async ({ page }) => {
+  await openTool(page)
+  await page.getByLabel('Ajouter des fichiers').setInputFiles([
+    jpegWithExif('IMG_0002.jpg', { make: 'Apple', model: 'iPhone 13', date: '2026:06:14 10:30:00' }),
+    jpegWithExif('DSC_0001.JPG', { make: 'NIKON CORPORATION', model: 'NIKON D750', date: '2025:12:31 23:59:00' }),
+    file('capture.jpg', 'pas de métadonnées'),
+  ])
+  await page.getByLabel('Ordre de numérotation').selectOption('Date de prise de vue')
+  await page.getByLabel('Modèle de nom').fill('{dateprise:AAAA-MM-JJ} {appareil|sansespace:-} {n:01}')
+  await expect(page.getByRole('row', { name: /DSC_0001\.JPG.*2025-12-31 NIKON-D750 01\.JPG/ })).toBeVisible()
+  await expect(page.getByRole('row', { name: /IMG_0002\.jpg.*2026-06-14 Apple-iPhone-13 02\.jpg/ })).toBeVisible()
+  await expect(page.getByText('1 fichier sans date de prise de vue')).toBeVisible()
+
+  await page.getByLabel('Ranger dans des dossiers').check()
+  await page.getByRole('button', { name: 'Prise de vue : année / mois' }).click()
+  await page.getByLabel('Modèle de nom').fill('{nom}')
+  const downloadPromise = page.waitForEvent('download')
+  await page.getByRole('button', { name: 'Télécharger le ZIP (3 fichiers)' }).click()
+  const zipped = unzipSync(new Uint8Array(await readFile(await (await downloadPromise).path())))
+  expect(Object.keys(zipped).sort()).toEqual(['2025/12/DSC_0001.JPG', '2026/06/IMG_0002.jpg', 'capture.jpg'])
 })

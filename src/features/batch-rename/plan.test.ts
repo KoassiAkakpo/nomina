@@ -207,3 +207,33 @@ describe('buildRenamePlan, rangement dans des dossiers', () => {
     expect(p.items[1].empty).toEqual(['Service'])
   })
 })
+
+describe('buildRenamePlan, variables des photos', () => {
+  const shot = (d: number) => new Date(2026, 5, d, 9)
+  const photos = [
+    { dateprise: shot(20), appareil: 'Apple iPhone 13' }, // IMG_8961.JPG
+    null, // IMG_8921.jpg : pas de métadonnées
+    { dateprise: shot(10), appareil: 'NIKON D750' }, // IMG_10.jpg
+  ]
+  const photoPlan = (template: string, sort: 'nom' | 'prise' = 'nom', list: typeof photos | (typeof photos[0] | undefined)[] = photos, folderTemplate?: string) =>
+    buildRenamePlan({ files, template, options: { ...DEFAULT_OPTIONS, sort }, photos: list, folderTemplate, now: new Date(2026, 11, 2) })
+
+  it('donne la date de prise de vue et l’appareil, vides pour un fichier sans métadonnées', () => {
+    const p = photoPlan('{dateprise:AAAA-MM-JJ} {appareil}')
+    expect(p.items.map((i) => i.newName)).toEqual(['2026-06-10 NIKON D750.jpg', 'sans-nom.jpg', '2026-06-20 Apple iPhone 13.JPG'])
+    expect(p.items[1].empty).toEqual(['dateprise', 'appareil'])
+  })
+
+  it('trie par date de prise de vue, à la date de modification pour les fichiers sans', () => {
+    // IMG_8921 : modifié le 1er novembre, après les prises de vue de juin.
+    expect(photoPlan('{nom}', 'prise').items.map((i) => i.oldName)).toEqual(['IMG_10.jpg', 'IMG_8961.JPG', 'IMG_8921.jpg'])
+  })
+
+  it('attend la lecture des photos quand le modèle, le dossier ou le tri en a besoin', () => {
+    const pending = [photos[0], undefined, photos[2]]
+    expect(photoPlan('{dateprise}', 'nom', pending)).toMatchObject({ waitingForPhotos: true, ready: false })
+    expect(photoPlan('{nom}', 'nom', pending, '{dateprise:AAAA}').waitingForPhotos).toBe(true)
+    expect(photoPlan('{nom}', 'prise', pending).waitingForPhotos).toBe(true)
+    expect(photoPlan('{nom} {n}', 'nom', pending)).toMatchObject({ waitingForPhotos: false, ready: true })
+  })
+})

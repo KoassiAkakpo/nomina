@@ -14,7 +14,7 @@ import {
   Undo2,
   Upload,
 } from 'lucide-react'
-import { useMemo, useState, type DragEvent, type ReactNode } from 'react'
+import { useMemo, useRef, useState, type DragEvent, type ReactNode } from 'react'
 import { FileDropZone } from '@/components/FileDropZone'
 import { FolderField } from '@/components/FolderField'
 import { SheetSelect } from '@/components/SheetSelect'
@@ -26,6 +26,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import type { Sheet } from '@/lib/excel/read'
 import { plural } from '@/lib/format'
+import { isPhotoFile, type PhotoInfo } from '@/lib/photo'
 import { applyRenames, RenameError, type RenameOp } from '@/lib/rename/apply'
 import { renameLogCsv } from '@/lib/rename/log'
 import { isIgnoredFile, type ExistingEntry } from '@/lib/template'
@@ -57,8 +58,11 @@ type Run =
 // Références stables, pour ne pas recalculer l'aperçu à chaque rendu.
 const NO_FILES: File[] = []
 const NO_ENTRIES: ExistingEntry[] = []
+const NO_PHOTOS: (PhotoInfo | null | undefined)[] = []
+/** Nombre de photos lues avant de mettre à jour l'aperçu. */
+const PHOTO_BATCH = 25
 
-const SORT_LABELS: Record<SortOrder, string> = { nom: 'Nom', date: 'Date de modification', ajout: 'Ordre d’ajout' }
+const SORT_LABELS: Record<SortOrder, string> = { nom: 'Nom', date: 'Date de modification', prise: 'Date de prise de vue', ajout: 'Ordre d’ajout' }
 
 /** Comment on choisit les nouveaux noms : un modèle commun, ou une ligne d'Excel par fichier. */
 type Naming = 'modele' | 'excel'
@@ -81,6 +85,9 @@ export function BatchRenamePage() {
   // Un outil à la place des étapes du renommage : annuler un ancien renommage, ou chercher les doublons.
   const [panel, setPanel] = useState<'annuler' | 'doublons' | null>(null)
   const [panelBusy, setPanelBusy] = useState(false)
+  // Métadonnées des photos (date de prise de vue, appareil), lues dès l'ajout des fichiers.
+  const [photoInfos, setPhotoInfos] = useState<Map<File, PhotoInfo | null>>(() => new Map())
+  const photoRequested = useRef(new WeakSet<File>())
 
   const [naming, setNaming] = useState<Naming>('modele')
   const [workbook, setWorkbook] = useState<LoadedWorkbook | null>(null)
@@ -93,6 +100,12 @@ export function BatchRenamePage() {
   const [folderTemplate, setFolderTemplate] = useState<string>(FOLDER_PRESETS[0].template)
 
   const files = source?.kind === 'directory' ? source.listing.files : (source?.files ?? NO_FILES)
+  const photos = useMemo(
+    () => (files.some((f) => isPhotoFile(f.name)) ? files.map((f) => (isPhotoFile(f.name) ? photoInfos.get(f) : null)) : NO_PHOTOS),
+    [files, photoInfos],
+  )
+  const photoCount = files.filter((f) => isPhotoFile(f.name)).length
+  const photosPending = photos.filter((p) => p === undefined).length
   const existing = source?.kind === 'directory' ? source.listing.existing : NO_ENTRIES
   const sheet = workbook?.sheets[sheetIndex]
   const excel = useMemo(
@@ -101,20 +114,42 @@ export function BatchRenamePage() {
   )
   const activeTemplate = naming === 'excel' ? excelTemplate : template
   const plan = useMemo(
-    () => buildRenamePlan({ files, template: activeTemplate, options, existing, excel, folderTemplate: foldersOn ? folderTemplate : undefined }),
-    [files, activeTemplate, options, existing, excel, foldersOn, folderTemplate],
+    () => buildRenamePlan({ files, template: activeTemplate, options, existing, excel, photos, folderTemplate: foldersOn ? folderTemplate : undefined }),
+    [files, activeTemplate, options, existing, excel, photos, foldersOn, folderTemplate],
   )
+  // Fichiers dont le nom ou le dossier voulait la date de prise de vue, mais qui n'en ont pas.
+  const withoutShotDate = plan.items.filter((i) => i.empty.some((e) => e.toLowerCase() === 'dateprise')).length
   // En mode Excel, l'aperçu attend le fichier Excel.
   const showPlan = naming === 'modele' || Boolean(excel)
   const busy = run.status === 'running' || panelBusy
 
   const setOption = <K extends keyof RenameOptions>(key: K, value: RenameOptions[K]) => setOptions((o) => ({ ...o, [key]: value }))
 
+  /** Lit les métadonnées des nouvelles photos, une à la fois (exifr n'en lit que le début). */
+  const readPhotos = async (list: File[]) => {
+    const todo = list.filter((f) => isPhotoFile(f.name) && !photoRequested.current.has(f))
+    if (todo.length === 0) return
+    todo.forEach((f) => photoRequested.current.add(f))
+    const { readPhotoInfo } = await import('@/platform/exif')
+    let batch = new Map<File, PhotoInfo | null>()
+    const flush = () => {
+      const done = batch
+      batch = new Map()
+      setPhotoInfos((m) => new Map([...m, ...done]))
+    }
+    for (const file of todo) {
+      batch.set(file, await readPhotoInfo(file))
+      if (batch.size >= PHOTO_BATCH) flush()
+    }
+    flush()
+  }
+
   const chooseDirectory = async () => {
     try {
       const listing = await pickDirectory()
       if (!listing) return
       setSource({ kind: 'directory', listing })
+      void readPhotos(listing.files)
       setPanel(null)
       setRun({ status: 'idle' })
     } catch (e) {
@@ -126,6 +161,7 @@ export function BatchRenamePage() {
     const added = Array.from(list ?? []).filter((f) => !isIgnoredFile(f.name))
     if (added.length === 0) return
     setSource((s) => ({ kind: 'files', files: [...(s?.kind === 'files' ? s.files : []), ...added] }))
+    void readPhotos(added)
     setPanel(null)
     setRun({ status: 'idle' })
   }
@@ -192,7 +228,9 @@ export function BatchRenamePage() {
 
   const reload = async (handle: FileSystemDirectoryHandle) => {
     try {
-      setSource({ kind: 'directory', listing: await listDirectory(handle) })
+      const listing = await listDirectory(handle)
+      setSource({ kind: 'directory', listing })
+      void readPhotos(listing.files)
     } catch {
       // Le dossier n'est plus accessible : on garde l'ancienne liste.
     }
@@ -479,6 +517,23 @@ export function BatchRenamePage() {
               </Alert>
             )}
             {plan.excel && <ExcelSummary excel={plan.excel} total={plan.items.length} />}
+            {plan.waitingForPhotos && (
+              <p className="flex items-center gap-2 text-sm text-muted-foreground">
+                <Loader2 className="size-4 animate-spin" /> Lecture des photos… {photoCount - photosPending}/{photoCount}
+              </p>
+            )}
+            {!plan.waitingForPhotos && withoutShotDate > 0 && (
+              <Alert>
+                <AlertTriangle />
+                <AlertTitle>
+                  {plural(withoutShotDate, 'fichier')} sans date de prise de vue
+                </AlertTitle>
+                <AlertDescription>
+                  Ce ne sont pas des photos, ou leurs informations ont été effacées (capture d’écran, photo envoyée par une messagerie,
+                  retouchée…). La date est vide dans leur nom. Tu peux utiliser <code>{'{datefichier}'}</code> à la place.
+                </AlertDescription>
+              </Alert>
+            )}
             {plan.folderConflicts.length > 0 && (
               <Alert variant="destructive">
                 <AlertTriangle />

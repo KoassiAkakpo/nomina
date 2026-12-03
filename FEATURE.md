@@ -99,7 +99,7 @@ Deux modes :
 Le nom :
 
 - Modèles prêts à l'emploi : « Texte + numéro », « Date + numéro », « Nom d'origine + date », « Nettoyer le nom » (sans accents, minuscules, tirets à la place des espaces).
-- Variables : `{nom}` (nom d'origine sans extension), `{n:001}` (numéro), `{date:AAAA-MM-JJ}` (date du jour), `{datefichier:AAAA-MM-JJ}` (date de modification du fichier), `{ext}`. Tous les filtres du moteur de modèles marchent.
+- Variables : `{nom}` (nom d'origine sans extension), `{n:001}` (numéro), `{date:AAAA-MM-JJ}` (date du jour), `{datefichier:AAAA-MM-JJ}` (date de modification du fichier), `{ext}`, et pour les photos `{dateprise:AAAA-MM-JJ}` et `{appareil}`. Tous les filtres du moteur de modèles marchent.
 - Options : ordre de numérotation (nom, date de modification ou ordre d'ajout), premier numéro, « remplacer tel texte par tel texte » dans `{nom}`, extension en minuscules.
 - L'aperçu montre l'ancien et le nouveau nom de chaque fichier, avec les fichiers inchangés et les doublons renommés.
 
@@ -121,6 +121,16 @@ Règles :
 - En mode dossier, seuls les fichiers du premier niveau sont renommés. Les sous-dossiers et fichiers ignorés gardent leur nom, et aucun fichier ne peut prendre leur nom (on ajoute « (2) »).
 - Le renommage se fait en deux temps (nom temporaire, puis nom final). Échanger deux noms ou ne changer que la casse marche donc sans souci. Si une étape échoue, tout est remis comme avant.
 - Avec « Ajouter un dossier », les fichiers des sous-dossiers sont tous mis à plat dans le ZIP.
+
+### Variables des photos ✅
+
+Dans l'outil de renommage, pour les photos JPEG et HEIC (appareils photo et téléphones) :
+
+- `{dateprise:AAAA-MM-JJ}` : date de prise de vue, avec tous les formats de date. `{appareil}` : marque et modèle, sans répéter la marque (« Apple iPhone 13 », « NIKON D750 »).
+- Nouvel ordre de numérotation « Date de prise de vue », pour numéroter dans l'ordre chronologique des photos venues de plusieurs appareils. Un fichier sans cette date est classé à sa date de modification.
+- Modèles proposés : « Prise de vue + numéro » pour le nom, « Prise de vue : année / mois » pour les dossiers.
+- Les informations sont lues dès l'ajout des fichiers, seulement au début de chaque photo, sans rien envoyer. L'aperçu attend la fin de la lecture si le modèle en a besoin.
+- Un fichier sans date de prise de vue (capture d'écran, photo envoyée par une messagerie, retouchée) est signalé : la date est vide dans son nom, et l'aperçu propose `{datefichier}` à la place.
 
 ### Mes modèles ✅
 
@@ -183,7 +193,7 @@ Une option « Ranger dans des dossiers » dans le renommage et dans la découpe 
 - ✅ **Historique et annulation** : fait, juste après le renommage ou plus tard avec le journal CSV, voir « Annuler un renommage précédent » plus haut.
 - ✅ **Détecter les doublons** : fait, voir « Chercher les doublons » plus haut.
 - ✅ **Modèles sauvegardés** : fait, voir « Mes modèles » plus haut.
-- 📋 **Variables issues des photos** : date de prise de vue, appareil (données EXIF).
+- ✅ **Variables issues des photos** : fait, voir « Variables des photos » plus haut.
 
 ### Images
 

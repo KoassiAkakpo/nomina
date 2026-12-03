@@ -9,7 +9,9 @@ import {
   splitExtension,
   type ExistingEntry,
   type TemplateVars,
+  type Token,
 } from '@/lib/template'
+import type { PhotoInfo } from '@/lib/photo'
 import { indexRows, matchingRows, type ExcelIndex, type ExcelSource } from './excel'
 
 export interface SourceFile {
@@ -18,7 +20,7 @@ export interface SourceFile {
   lastModified: number
 }
 
-export type SortOrder = 'nom' | 'date' | 'ajout'
+export type SortOrder = 'nom' | 'date' | 'prise' | 'ajout'
 
 export interface RenameOptions {
   /** Premier numéro de {n}. */
@@ -38,13 +40,19 @@ export const BUILTIN_VARIABLES = [
   { insert: '{date:AAAA-MM-JJ}', title: 'date du jour' },
   { insert: '{datefichier:AAAA-MM-JJ}', title: 'date de modification du fichier' },
   { insert: '{ext}', title: 'extension d’origine, sans le point' },
+  { insert: '{dateprise:AAAA-MM-JJ}', title: 'photos : date de prise de vue' },
+  { insert: '{appareil}', title: 'photos : marque et modèle de l’appareil' },
 ] as const
+
+/** Variables lues dans les photos : le plan attend qu'elles soient lues avant d'être prêt. */
+const PHOTO_VARIABLES = ['dateprise', 'appareil']
 
 /** Modèles prêts à l'emploi, proposés en un clic. */
 export const PRESETS = [
   { label: 'Texte + numéro', template: 'Photo {n:001}' },
   { label: 'Date + numéro', template: '{datefichier:AAAA-MM-JJ} {n:001}' },
   { label: 'Nom d’origine + date', template: '{nom} {datefichier:AAAA-MM-JJ}' },
+  { label: 'Prise de vue + numéro', template: '{dateprise:AAAA-MM-JJ} {n:001}' },
   { label: 'Nettoyer le nom', template: '{nom|sansaccents|min|sansespace:-}' },
 ] as const
 
@@ -52,6 +60,7 @@ export const PRESETS = [
 export const FOLDER_PRESETS = [
   { label: 'Année / mois', template: '{datefichier:AAAA}/{datefichier:MM}' },
   { label: 'Année', template: '{datefichier:AAAA}' },
+  { label: 'Prise de vue : année / mois', template: '{dateprise:AAAA}/{dateprise:MM}' },
   { label: 'Type de fichier', template: '{ext|maj}' },
 ] as const
 
@@ -85,6 +94,8 @@ export interface RenamePlan {
   folderConflicts: string[]
   unknownVariables: string[]
   changedCount: number
+  /** Le modèle utilise {dateprise} ou {appareil} et des photos sont encore en cours de lecture. */
+  waitingForPhotos: boolean
   /** Mode Excel : lignes sans fichier, et noms présents sur plusieurs lignes (qui bloquent). */
   excel?: { unusedRows: { row: number; name: string }[]; duplicates: ExcelIndex['duplicates']; matchedCount: number }
   ready: boolean
@@ -100,24 +111,51 @@ export interface RenamePlanInput {
   folderTemplate?: string
   /** Renommer d'après un fichier Excel : chaque fichier prend les colonnes de sa ligne. */
   excel?: ExcelSource
+  /**
+   * Métadonnées des photos, dans l'ordre de `files` : null si le fichier n'en a pas (ou n'est pas
+   * une photo), undefined si elles sont en cours de lecture.
+   */
+  photos?: (PhotoInfo | null | undefined)[]
   now?: Date
 }
 
 const collator = new Intl.Collator('fr', { numeric: true, sensitivity: 'base' })
 
-export function sortFiles(files: SourceFile[], sort: SortOrder): number[] {
+/** `photos` : pour le tri par date de prise de vue. Un fichier sans cette date est classé à sa date de modification. */
+export function sortFiles(files: SourceFile[], sort: SortOrder, photos: PlanPhotos = []): number[] {
   const indices = files.map((_, i) => i)
+  const byDate = (date: (i: number) => number) => (a: number, b: number) => date(a) - date(b) || collator.compare(files[a].name, files[b].name)
   if (sort === 'nom') indices.sort((a, b) => collator.compare(files[a].name, files[b].name))
-  if (sort === 'date') indices.sort((a, b) => files[a].lastModified - files[b].lastModified || collator.compare(files[a].name, files[b].name))
+  if (sort === 'date') indices.sort(byDate((i) => files[i].lastModified))
+  if (sort === 'prise') indices.sort(byDate((i) => photos[i]?.dateprise?.getTime() ?? files[i].lastModified))
   return indices
 }
 
-export function buildRenamePlan({ files, template, options, existing = [], folderTemplate, excel, now = new Date() }: RenamePlanInput): RenamePlan {
+type PlanPhotos = NonNullable<RenamePlanInput['photos']>
+
+function usesPhotos(tokens: Token[] | undefined): boolean {
+  return Boolean(tokens?.some((t) => t.type === 'var' && PHOTO_VARIABLES.includes(normalizeKey(t.key))))
+}
+
+export function buildRenamePlan({
+  files,
+  template,
+  options,
+  existing = [],
+  folderTemplate,
+  excel,
+  photos = [],
+  now = new Date(),
+}: RenamePlanInput): RenamePlan {
   const { tokens, error: templateError } = compileTemplate(template, 'Le modèle de nom est vide.')
   const folderCompiled = folderTemplate === undefined ? undefined : compileTemplate(folderTemplate, 'Le modèle de dossier est vide.')
   const folderTokens = folderCompiled?.tokens
 
-  const order = sortFiles(files, options.sort)
+  const order = sortFiles(files, options.sort, photos)
+  const waitingForPhotos =
+    (usesPhotos(tokens) || usesPhotos(folderTokens) || options.sort === 'prise') &&
+    photos.length > 0 &&
+    files.some((_, i) => photos[i] === undefined)
   const unknown = new Set<string>()
   const index = excel && indexRows(excel)
   const usedRows = new Set<number>()
@@ -145,6 +183,8 @@ export function buildRenamePlan({ files, template, options, existing = [], folde
       n: options.start + position,
       date: now,
       datefichier: new Date(file.lastModified),
+      dateprise: photos[fileIndex]?.dateprise ?? null,
+      appareil: photos[fileIndex]?.appareil ?? null,
     }
     let vars = builtins
     if (excel && index) {
@@ -215,12 +255,14 @@ export function buildRenamePlan({ files, template, options, existing = [], folde
     folderError: folderCompiled?.error,
     newFolders: placement.newFolders,
     folderConflicts: placement.conflicts,
+    waitingForPhotos,
     unknownVariables,
     changedCount,
     excel: excelSummary,
     ready:
       !templateError &&
       !folderCompiled?.error &&
+      !waitingForPhotos &&
       placement.conflicts.length === 0 &&
       unknownVariables.length === 0 &&
       items.length > 0 &&

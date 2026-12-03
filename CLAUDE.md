@@ -30,7 +30,8 @@ Vite 8, React 19, TypeScript 7, Tailwind CSS 4 (via `@tailwindcss/vite`, no tail
 
 - **SheetJS is vendored** as [vendor/xlsx-0.20.3.tgz](vendor/xlsx-0.20.3.tgz). The `xlsx` package on npm is stale and npm 12 refuses remote tarball URLs, so to upgrade: download the new tgz from cdn.sheetjs.com into `vendor/` and `npm install ./vendor/xlsx-<version>.tgz`.
 - **shadcn/ui** (Radix base) lives in [src/components/ui/](src/components/ui/). Add components with `npx shadcn@latest add <component>`. After adding, check that the new files import `cn` from `@/lib/utils`: the CLI once rewrote them to import from the unrelated npm package `cn`, and that package must not come back. The `@/` alias must stay declared in the root [tsconfig.json](tsconfig.json) too, or the CLI writes files into a literal `@/` folder. Use the theme tokens (`text-muted-foreground`, `bg-primary`, `border-destructive`…) rather than raw Tailwind colors.
-- Planned but not installed yet, add them when the feature needs them: `exifr` (photo metadata), `zustand` (state). Saved templates use `localStorage` rather than `idb-keyval`: they're tiny strings, and a synchronous read needs no effect.
+- Planned but not installed yet, add it when a feature needs it: `zustand` (state).
+- **exifr** is imported from `exifr/dist/lite.esm.mjs` (JPEG and HEIC, ~15 kB gzip, typed by [src/types/exifr-lite.d.ts](src/types/exifr-lite.d.ts)), with a dynamic `import()`. In the lite build the global `pick` option crashes (« undefined is not iterable »): pick per block (`ifd0`, `exif`) instead. Saved templates use `localStorage` rather than `idb-keyval`: they're tiny strings, and a synchronous read needs no effect.
 - PWA icons in `public/` were generated from `public/favicon.svg` with `npx @vite-pwa/assets-generator --preset minimal-2023`. Regenerate them if the logo changes.
 
 ## Architecture
@@ -95,6 +96,10 @@ Thumbnails come from `renderThumbnails()` in [pdfjs.ts](src/platform/pdfjs.ts) a
 
 Page numbers, a text stamp and a watermark are applied by `assemblePdf(..., { stamps })` after the pages are assembled ([src/lib/pdf/stamp.ts](src/lib/pdf/stamp.ts), pdf-lib, worker only). Everything that doesn't need pdf-lib is in [src/lib/pdf/stamp-layout.ts](src/lib/pdf/stamp-layout.ts) so the UI can import it: the stamp texts (`stampTexts()`, templates from the name engine with `n`, `total`, `date`), template checks, and the geometry. Positions are computed in the page as seen (after `/Rotate`, using the CropBox) and converted with `toPdf()`, so stamps stay upright on rotated pages. Standard fonts are WinAnsi only: unsupported characters become « ? ». [stamp.test.ts](src/lib/pdf/stamp.test.ts) reads the result back with `pdfjs-dist/legacy/build/pdf.mjs` in Node to check text and on-screen position; reuse that to test anything drawn into PDFs.
 
+### Photo variables
+
+[src/lib/photo.ts](src/lib/photo.ts) turns raw EXIF into `{ dateprise, appareil }` (`toPhotoInfo()`: DateTimeOriginal then CreateDate, unset-clock dates dropped, brand not repeated in the model). [src/platform/exif.ts](src/platform/exif.ts) reads one file. The rename page reads photos as soon as they're added (event handlers, not effects), one at a time, into a `Map<File, PhotoInfo | null>` flushed every 25 files, and passes `photos` aligned with `files` to the plan: `null` means no data, `undefined` means still reading. The plan sets `waitingForPhotos` (and isn't `ready`) when the name, the folder or the `prise` sort needs photos that aren't read yet. The e2e test builds a JPEG that is only an EXIF block (`jpegWithExif()` in [e2e/batch-rename.spec.ts](e2e/batch-rename.spec.ts)).
+
 ### Saved templates
 
 `TemplateField` takes an optional `storageKey`: it then shows « Mes modèles » and « Enregistrer ce modèle ». One list per key (`renommage`, `renommage-excel`, `dossiers-renommage`, `decoupe-<source>`, `dossiers-decoupe`), because variables differ. The pure list operations are in [src/lib/saved-templates.ts](src/lib/saved-templates.ts); [src/platform/saved-templates.ts](src/platform/saved-templates.ts) reads `localStorage` through `useSyncExternalStore` (cached per key so the snapshot stays stable, refreshed by the `storage` event from other tabs) and never throws when storage is blocked.
@@ -104,7 +109,7 @@ Page numbers, a text stamp and a watermark are applied by `assemblePdf(..., { st
 Both batch rename and PDF split take an optional `folderTemplate` (undefined means the option is off). It's rendered with the same vars as the name, then `folderSegments()` splits on `/` and `\`, drops empty, `.` and `..` levels (never leave the root, this matters for ZIP paths) and sanitizes each level. `placeFiles()` replaces `dedupeFileNames()` when folders are involved: it dedupes per folder, case-insensitively, reuses the spelling of the first writer or of an existing folder, reserves folder names against files in the same parent, and reports `conflicts` (a file already holds a folder's name: the plan blocks) and `newFolders`. Items carry `folder` plus the full path (`newPath` in rename, `path` in split), which is what goes into the ZIP or the rename ops.
 
 
-[src/features/batch-rename/plan.ts](src/features/batch-rename/plan.ts) builds the vars `nom` (after the search/replace option), `ext`, `n`, `date`, `datefichier`, sorts with a numeric-aware French collator, keeps the original extension and dedupes against `existing` (what's in the folder besides the batch).
+[src/features/batch-rename/plan.ts](src/features/batch-rename/plan.ts) builds the vars `nom` (after the search/replace option), `ext`, `n`, `date`, `datefichier`, `dateprise`, `appareil`, sorts with a numeric-aware French collator, keeps the original extension and dedupes against `existing` (what's in the folder besides the batch).
 
 Two output modes:
 
