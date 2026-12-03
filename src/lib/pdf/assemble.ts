@@ -1,6 +1,6 @@
 import { degrees, PDFDocument, type PDFPage } from 'pdf-lib'
 import type { ProgressCallback } from './split'
-import { stampDocument, type StampOptions } from './stamp'
+import { stampDocument, type StampFonts, type StampOptions } from './stamp'
 
 /** Une page du PDF final : la page `index` (à partir de 0) du fichier `source`, tournée en plus de `rotation` degrés. */
 export interface PageSpec {
@@ -13,12 +13,13 @@ export interface PageSpec {
 /**
  * Assemble un PDF à partir de pages prises dans plusieurs PDF, dans l'ordre de `pages`.
  * Chaque source n'est chargée qu'une fois, et seules les pages utilisées sont copiées.
- * `stamps` ajoute ensuite numéros, texte et filigrane, d'après la rotation finale des pages.
+ * `stamps` ajoute ensuite numéros, texte et filigrane, d'après la rotation finale des pages, avec les
+ * polices `fonts` pour les textes hors de l'alphabet latin.
  */
 export async function assemblePdf(
   sources: Uint8Array[],
   pages: PageSpec[],
-  { stamps, onProgress }: { stamps?: StampOptions; onProgress?: ProgressCallback } = {},
+  { stamps, fonts, onProgress }: { stamps?: StampOptions; fonts?: StampFonts; onProgress?: ProgressCallback } = {},
 ): Promise<Uint8Array> {
   if (pages.length === 0) throw new Error('Aucune page à assembler.')
   const out = await PDFDocument.create()
@@ -52,6 +53,6 @@ export async function assemblePdf(
     out.addPage(page)
     onProgress?.(n + 1, pages.length)
   }
-  if (stamps) await stampDocument(out, stamps)
+  if (stamps) await stampDocument(out, stamps, fonts)
   return out.save()
 }

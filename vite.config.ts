@@ -10,33 +10,44 @@ import { VitePWA } from 'vite-plugin-pwa'
 const require = createRequire(import.meta.url)
 
 /**
- * La reconnaissance de texte (tesseract.js) charge son worker, son moteur WASM et le français par URL,
- * et va les chercher sur un CDN si on ne lui donne rien. On les sert nous-mêmes sous `ocr/`, avec des
- * noms fixes : tesseract.js choisit seul la variante du moteur (SIMD ou non) dans le dossier.
+ * Fichiers chargés à la demande, servis par Nomina sous des noms fixes, jamais par un CDN.
+ * - `ocr/` : la reconnaissance de texte (tesseract.js) charge son worker, son moteur WASM et le français
+ *   par URL, et irait les chercher sur jsDelivr si on ne lui donnait rien. tesseract.js choisit seul
+ *   la variante du moteur (SIMD ou non) dans le dossier.
+ * - `polices/` : les polices Noto des tampons hors de l'alphabet latin (voir `fontsFor()`).
  */
-const OCR_FILES: Record<string, string> = {
-  'worker.min.js': 'tesseract.js/dist/worker.min.js',
-  'tesseract-core-relaxedsimd-lstm.wasm.js': 'tesseract.js-core/tesseract-core-relaxedsimd-lstm.wasm.js',
-  'tesseract-core-simd-lstm.wasm.js': 'tesseract.js-core/tesseract-core-simd-lstm.wasm.js',
-  'tesseract-core-lstm.wasm.js': 'tesseract.js-core/tesseract-core-lstm.wasm.js',
-  'fra.traineddata.gz': '@tesseract.js-data/fra/4.0.0_best_int/fra.traineddata.gz',
+const NOTO = '@expo-google-fonts'
+const LAZY_FILES: Record<string, string> = {
+  'ocr/worker.min.js': 'tesseract.js/dist/worker.min.js',
+  'ocr/tesseract-core-relaxedsimd-lstm.wasm.js': 'tesseract.js-core/tesseract-core-relaxedsimd-lstm.wasm.js',
+  'ocr/tesseract-core-simd-lstm.wasm.js': 'tesseract.js-core/tesseract-core-simd-lstm.wasm.js',
+  'ocr/tesseract-core-lstm.wasm.js': 'tesseract.js-core/tesseract-core-lstm.wasm.js',
+  'ocr/fra.traineddata.gz': '@tesseract.js-data/fra/4.0.0_best_int/fra.traineddata.gz',
+  'polices/latin-regular.ttf': `${NOTO}/noto-sans/400Regular/NotoSans_400Regular.ttf`,
+  'polices/latin-bold.ttf': `${NOTO}/noto-sans/700Bold/NotoSans_700Bold.ttf`,
+  'polices/arabic-regular.ttf': `${NOTO}/noto-sans-arabic/400Regular/NotoSansArabic_400Regular.ttf`,
+  'polices/arabic-bold.ttf': `${NOTO}/noto-sans-arabic/700Bold/NotoSansArabic_700Bold.ttf`,
+  'polices/hebrew-regular.ttf': `${NOTO}/noto-sans-hebrew/400Regular/NotoSansHebrew_400Regular.ttf`,
+  'polices/hebrew-bold.ttf': `${NOTO}/noto-sans-hebrew/700Bold/NotoSansHebrew_700Bold.ttf`,
 }
 
-function ocrAssets(): Plugin {
+const CONTENT_TYPES: Record<string, string> = { gz: 'application/gzip', js: 'text/javascript', ttf: 'font/ttf' }
+
+function lazyAssets(): Plugin {
   return {
-    name: 'nomina-ocr-assets',
+    name: 'nomina-lazy-assets',
     configureServer(server) {
       server.middlewares.use((req, res, next) => {
-        const name = req.url?.split('?')[0].match(/\/ocr\/([^/]+)$/)?.[1]
-        const module = name && OCR_FILES[name]
+        const path = req.url?.split('?')[0].match(/\/((?:ocr|polices)\/[^/]+)$/)?.[1]
+        const module = path && LAZY_FILES[path]
         if (!module) return next()
-        res.setHeader('Content-Type', name.endsWith('.gz') ? 'application/gzip' : 'text/javascript')
+        res.setHeader('Content-Type', CONTENT_TYPES[path.split('.').pop()!])
         createReadStream(require.resolve(module)).pipe(res)
       })
     },
     generateBundle() {
-      for (const [name, module] of Object.entries(OCR_FILES)) {
-        this.emitFile({ type: 'asset', fileName: `ocr/${name}`, source: readFileSync(require.resolve(module)) })
+      for (const [fileName, module] of Object.entries(LAZY_FILES)) {
+        this.emitFile({ type: 'asset', fileName, source: readFileSync(require.resolve(module)) })
       }
     },
   }
@@ -46,7 +57,7 @@ export default defineConfig({
   plugins: [
     react(),
     tailwindcss(),
-    ocrAssets(),
+    lazyAssets(),
     VitePWA({
       registerType: 'autoUpdate',
       workbox: {
@@ -54,13 +65,20 @@ export default defineConfig({
         globPatterns: ['**/*.{js,mjs,css,html,ico,png,svg,webmanifest,woff2}'],
         // Le décodeur HEIC (libheif, ~3 Mo) n'est pas précaché : il est téléchargé au premier fichier
         // HEIC, puis gardé en cache pour le hors ligne.
-        // Pareil pour la reconnaissance de texte (~4,5 Mo), téléchargée au premier scan.
-        globIgnores: ['**/heic-to-*.js', 'ocr/**'],
+        // Pareil pour la reconnaissance de texte (~4,5 Mo), téléchargée au premier scan, et pour les
+        // polices des tampons hors de l'alphabet latin (50 à 600 ko chacune) et de fontkit qui les lit
+        // (~700 ko), au premier tampon qui en a besoin.
+        globIgnores: ['**/heic-to-*.js', '**/fontkit.es-*.js', 'ocr/**', 'polices/**'],
         runtimeCaching: [
           {
             urlPattern: /\/ocr\/[^/]+$/,
             handler: 'CacheFirst',
             options: { cacheName: 'nomina-ocr', expiration: { maxEntries: 8 } },
+          },
+          {
+            urlPattern: /(\/assets\/fontkit\.es-[^/]*\.js|\/polices\/[^/]+\.ttf)$/,
+            handler: 'CacheFirst',
+            options: { cacheName: 'nomina-polices', expiration: { maxEntries: 10 } },
           },
           {
             urlPattern: /\/assets\/heic-to-[^/]*\.js$/,

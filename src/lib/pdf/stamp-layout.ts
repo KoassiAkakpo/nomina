@@ -1,4 +1,5 @@
 import { parseTemplate, renderTemplate, TemplateSyntaxError } from '@/lib/template'
+import { fontsFor, type FontFile, type Weight } from './text-runs'
 
 // Géométrie des tampons, sans pdf-lib. On raisonne dans le repère de la page telle qu'on la voit
 // (après sa rotation /Rotate), puis on convertit vers le repère du PDF, où il faut écrire.
@@ -150,4 +151,14 @@ export function stampTexts(pageCount: number, options: StampOptions): { numberin
         : undefined,
     text: textTokens ? renderTemplate(textTokens, { n: i + 1, total: pageCount, date }).output.trim() : undefined,
   }))
+}
+
+/** Polices Noto à fournir pour écrire ces tampons (aucune si tout tient dans Helvetica). */
+export function stampFonts(pageCount: number, options: StampOptions): FontFile[] {
+  const texts: { text: string; weight: Weight }[] = stampTexts(pageCount, options).flatMap((t) =>
+    [t.numbering, t.text].flatMap((text) => (text ? [{ text, weight: 'regular' as const }] : [])),
+  )
+  const mark = options.watermark?.text.trim()
+  if (mark) texts.push({ text: mark, weight: 'bold' })
+  return fontsFor(texts)
 }

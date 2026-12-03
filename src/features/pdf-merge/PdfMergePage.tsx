@@ -12,7 +12,8 @@ import { describePdfError } from '@/lib/pdf/errors'
 import { splitExtension } from '@/lib/template'
 import { cn } from '@/lib/utils'
 import { downloadBlob } from '@/platform/download'
-import { stampTexts } from '@/lib/pdf/stamp-layout'
+import { loadStampFonts } from '@/platform/fonts'
+import { stampFonts, stampTexts } from '@/lib/pdf/stamp-layout'
 import { renderThumbnails } from '@/platform/pdfjs'
 import { pdfWorker } from '@/workers/pdf'
 import {
@@ -144,10 +145,14 @@ export function PdfMergePage() {
     if (!plan.ready || !stampCheck.ok) return
     setSaving({ status: 'running', done: 0, total: plan.specs.length })
     try {
+      const options = checkStamps(stamps, new Date()).options
+      // Arabe, cyrillique, ŋ… : la police qu'il faut est téléchargée (une seule fois) avant l'assemblage.
+      const fonts = options ? await loadStampFonts(stampFonts(plan.specs.length, options)) : undefined
       const pdf = await pdfWorker().assemble(
         ready.map((e) => e.bytes),
         plan.specs,
-        checkStamps(stamps, new Date()).options,
+        options,
+        fonts,
         proxy((done: number, total: number) => setSaving({ status: 'running', done, total })),
       )
       downloadBlob(pdf as Uint8Array<ArrayBuffer>, plan.fileName, 'application/pdf')

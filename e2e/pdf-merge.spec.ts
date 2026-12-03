@@ -164,6 +164,37 @@ test('numérote les pages et ajoute un texte et un filigrane', async ({ page }) 
   ])
 })
 
+test('écrit des tampons en arabe et en wolof avec une police téléchargée depuis Nomina', async ({ page, baseURL }) => {
+  const outside: string[] = []
+  const fonts: string[] = []
+  page.on('request', (r) => {
+    const url = r.url()
+    if (!url.startsWith(baseURL!) && !url.startsWith('blob:') && !url.startsWith('data:')) outside.push(url)
+    if (url.includes('/polices/')) fonts.push(url.split('/polices/')[1])
+  })
+  await page.goto('/')
+  await page.getByRole('tab', { name: 'Fusionner et organiser' }).click()
+  await page.getByLabel('Fichiers PDF').setInputFiles({ name: 'Rapport.pdf', mimeType: 'application/pdf', buffer: await makePdf(2, 300) })
+  await expect(page.getByRole('list', { name: 'Pages' }).getByRole('listitem')).toHaveCount(2)
+
+  const text = page.getByRole('group', { name: 'Ajouter un texte sur chaque page' })
+  await text.getByLabel('Ajouter un texte sur chaque page').check()
+  await text.getByLabel('Texte', { exact: true }).fill('Ŋaay {n}')
+  const watermark = page.getByRole('group', { name: 'Ajouter un filigrane' })
+  await watermark.getByLabel('Ajouter un filigrane').check()
+  await watermark.getByLabel('Texte du filigrane').fill('نسخة')
+
+  const downloadPromise = page.waitForEvent('download')
+  await page.getByRole('button', { name: 'Télécharger le PDF' }).click()
+  const data = new Uint8Array(await readFile(await (await downloadPromise).path()))
+  const texts = await textsOf(data)
+  expect(texts.map((t) => t.join(' '))).toEqual([expect.stringContaining('Ŋaay 1'), expect.stringContaining('Ŋaay 2')])
+  expect(texts[0].join('')).toMatch(/[\u0600-\u06ff]/)
+  expect(texts.flat().join('')).not.toContain('?')
+  expect(fonts.sort()).toEqual(['arabic-bold.ttf', 'latin-regular.ttf'])
+  expect(outside).toEqual([])
+})
+
 /** Textes de chaque page, lus avec pdf.js. */
 async function textsOf(data: Uint8Array) {
   const { getDocument } = await import('pdfjs-dist/legacy/build/pdf.mjs')

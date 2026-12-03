@@ -84,7 +84,7 @@ Numéros et tampons, ajoutés au moment d'enregistrer :
 - Les textes utilisent le moteur de modèles : variables `{n}`, `{total}`, `{date}`, et tous les filtres. Une erreur dans un modèle bloque l'enregistrement, avec un message clair.
 - L'aperçu montre le texte de chaque tampon sur la première page.
 - Les tampons suivent l'orientation visible de chaque page : sur une page pivotée, « en bas au centre » reste en bas au centre de ce qu'on voit.
-- Les caractères hors de l'alphabet latin (emoji, autres alphabets) sont remplacés par « ? », car les polices standard du PDF ne les couvrent pas.
+- **Autres alphabets** : l'arabe, l'hébreu, le grec, le cyrillique et les lettres africaines comme ŋ, ɓ, ɗ ou ƴ s'écrivent avec une police Noto. Les lettres arabes sont liées, voyelles et points compris, et un texte qui mêle les deux sens (« نسخة 2026 », un mot arabe dans une phrase française) s'affiche dans le bon ordre. Seules les lettres utilisées sont mises dans le PDF, qui reste léger. La police n'est téléchargée (depuis Nomina) qu'au premier tampon qui en a besoin, puis gardée pour le hors ligne. Un texte en alphabet latin simple n'en a pas besoin. Les emoji et les écritures asiatiques sont encore remplacés par « ? ».
 
 ### Renommage en masse de plusieurs fichiers ✅
 
@@ -199,7 +199,7 @@ Un onglet à part, « Convertir des images ». On ajoute des images (glisser-dé
 - ✅ **Fusionner des PDF**, et réorganiser, faire pivoter ou supprimer des pages : fait, voir plus haut.
 - ✅ **Sélection de plusieurs pages** dans l'outil de fusion : fait, voir plus haut.
 - ✅ **Numéroter ou tamponner les pages** : fait, dans l'outil de fusion.
-- 💡 **Tampons avec d'autres alphabets** : intégrer une police complète (arabe, etc.) pour les textes hors de l'alphabet latin.
+- ✅ **Tampons avec d'autres alphabets** : fait, dans l'outil de fusion (arabe, hébreu, grec, cyrillique, lettres africaines).
 
 ### Autour du renommage
 

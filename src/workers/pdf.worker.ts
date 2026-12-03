@@ -1,7 +1,7 @@
 import { expose, transfer } from 'comlink'
 import { getPageCount, splitPdf, type PageRange, type ProgressCallback } from '@/lib/pdf/split'
 import { assemblePdf, type PageSpec } from '@/lib/pdf/assemble'
-import type { StampOptions } from '@/lib/pdf/stamp'
+import type { StampFonts, StampOptions } from '@/lib/pdf/stamp'
 import { zipFiles } from '@/lib/zip'
 
 const api = {
@@ -21,8 +21,8 @@ const api = {
   },
 
   /** Fusionne des pages de plusieurs PDF en un seul, avec d'éventuels numéros et tampons. */
-  async assemble(sources: Uint8Array[], pages: PageSpec[], stamps?: StampOptions, onProgress?: ProgressCallback) {
-    const pdf = await assemblePdf(sources, pages, { stamps, onProgress })
+  async assemble(sources: Uint8Array[], pages: PageSpec[], stamps?: StampOptions, fonts?: StampFonts, onProgress?: ProgressCallback) {
+    const pdf = await assemblePdf(sources, pages, { stamps, fonts, onProgress })
     return transfer(pdf, [pdf.buffer as ArrayBuffer])
   },
 }

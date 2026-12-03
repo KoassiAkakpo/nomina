@@ -107,8 +107,9 @@ export function StampFields({ value, onChange, check, preview }: Props) {
 
       <p className="text-xs text-muted-foreground">
         Variables : <code>{'{n}'}</code> numéro, <code>{'{total}'}</code> nombre de pages, <code>{'{date:JJ/MM/AAAA}'}</code> date
-        du jour. Les filtres des modèles de noms marchent aussi. Les caractères hors de
-        l’alphabet latin (emoji, autres alphabets) sont remplacés par « ? ».
+        du jour. Les filtres des modèles de noms marchent aussi. L’arabe, l’hébreu, le grec, le cyrillique et les lettres
+        comme ŋ ou ɓ sont écrits avec une police Noto, téléchargée depuis Nomina la première fois. Les emoji et les écritures
+        asiatiques sont remplacés par « ? ».
       </p>
     </div>
   )

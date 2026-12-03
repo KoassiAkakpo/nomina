@@ -1,8 +1,19 @@
+import { readFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
 import { degrees, PDFDocument } from 'pdf-lib'
 import { getDocument, Util } from 'pdfjs-dist/legacy/build/pdf.mjs'
 import { describe, expect, it } from 'vitest'
 import { checkStampTemplate, stampTexts, type StampOptions } from './stamp-layout'
-import { stampDocument } from './stamp'
+import { stampDocument, type StampFonts } from './stamp'
+import { stampFonts } from './stamp-layout'
+
+const require = createRequire(import.meta.url)
+const noto = (path: string) => new Uint8Array(readFileSync(require.resolve(`@expo-google-fonts/${path}`)))
+const FONTS: StampFonts = {
+  'latin-regular': noto('noto-sans/400Regular/NotoSans_400Regular.ttf'),
+  'arabic-regular': noto('noto-sans-arabic/400Regular/NotoSansArabic_400Regular.ttf'),
+  'arabic-bold': noto('noto-sans-arabic/700Bold/NotoSansArabic_700Bold.ttf'),
+}
 
 const date = new Date(2026, 11, 2)
 
@@ -79,5 +90,40 @@ describe('stampDocument', () => {
     }
     expect(pages[1].width).toBe(800)
     expect(pages.map((p) => p.items.find((i) => i.str.startsWith('Page '))!.str)).toEqual(['Page 1 sur 2', 'Page 2 sur 2'])
+  })
+})
+
+describe('stampDocument hors de l’alphabet latin', () => {
+  it('écrit le cyrillique, les lettres africaines et l’arabe avec les polices Noto', async () => {
+    const options: StampOptions = {
+      date,
+      numbering: { template: 'صفحة {n}', position: 'bas-centre', size: 10, start: 1, skipFirst: false },
+      text: { template: 'Копия · Ŋom Ɓaa · {date:AAAA}', position: 'haut-gauche', size: 9 },
+      watermark: { text: 'نسخة', opacity: 0.2 },
+    }
+    expect(stampFonts(1, options)).toEqual(['arabic-bold', 'arabic-regular', 'latin-regular'])
+
+    const doc = await PDFDocument.create()
+    doc.addPage([600, 800])
+    await stampDocument(doc, options, FONTS)
+    const saved = await doc.save()
+    const [page] = await readTexts(saved)
+    const all = page.items.map((i) => i.str).join('')
+
+    expect(all).toContain('Копия · Ŋom Ɓaa · 2026')
+    expect(all).not.toContain('?')
+    // L'arabe est mis en forme : pdf.js retrouve les lettres d'origine, et le numéro reste « 1 ».
+    for (const letter of 'صفحةنسخ') expect(all).toContain(letter)
+    expect(all).toContain('1')
+    // Seuls les glyphes utilisés sont embarqués : le PDF reste petit.
+    expect(saved.length).toBeLessThan(60_000)
+  })
+
+  it('remplace par « ? » ce qu’aucune police ne couvre', async () => {
+    const doc = await PDFDocument.create()
+    doc.addPage([600, 800])
+    await stampDocument(doc, { date, text: { template: 'Ŋ 中', position: 'haut-gauche', size: 9 } }, FONTS)
+    const [page] = await readTexts(await doc.save())
+    expect(page.items.map((i) => i.str).join('')).toBe('Ŋ ?')
   })
 })
