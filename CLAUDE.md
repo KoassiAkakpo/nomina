@@ -30,7 +30,7 @@ Vite 8, React 19, TypeScript 7, Tailwind CSS 4 (via `@tailwindcss/vite`, no tail
 
 - **SheetJS is vendored** as [vendor/xlsx-0.20.3.tgz](vendor/xlsx-0.20.3.tgz). The `xlsx` package on npm is stale and npm 12 refuses remote tarball URLs, so to upgrade: download the new tgz from cdn.sheetjs.com into `vendor/` and `npm install ./vendor/xlsx-<version>.tgz`.
 - **shadcn/ui** (Radix base) lives in [src/components/ui/](src/components/ui/). Add components with `npx shadcn@latest add <component>`. After adding, check that the new files import `cn` from `@/lib/utils`: the CLI once rewrote them to import from the unrelated npm package `cn`, and that package must not come back. The `@/` alias must stay declared in the root [tsconfig.json](tsconfig.json) too, or the CLI writes files into a literal `@/` folder. Use the theme tokens (`text-muted-foreground`, `bg-primary`, `border-destructive`…) rather than raw Tailwind colors.
-- Planned but not installed yet, add them when the feature needs them: `exifr` (photo metadata), `zustand` (state), `idb-keyval` (saved templates).
+- Planned but not installed yet, add them when the feature needs them: `exifr` (photo metadata), `zustand` (state). Saved templates use `localStorage` rather than `idb-keyval`: they're tiny strings, and a synchronous read needs no effect.
 - PWA icons in `public/` were generated from `public/favicon.svg` with `npx @vite-pwa/assets-generator --preset minimal-2023`. Regenerate them if the logo changes.
 
 ## Architecture
@@ -94,6 +94,10 @@ Drag and drop carries the page id in `dataTransfer` (not only in React state). T
 Thumbnails come from `renderThumbnails()` in [pdfjs.ts](src/platform/pdfjs.ts) as blob URLs, one file at a time and abortable. The page revokes them when a file is removed and on unmount. The preview shows the user's rotation with a CSS transform; pdf.js already applies the page's own rotation. `FileDropZone` takes `multiple` + `onFiles` for multi-file input.
 
 Page numbers, a text stamp and a watermark are applied by `assemblePdf(..., { stamps })` after the pages are assembled ([src/lib/pdf/stamp.ts](src/lib/pdf/stamp.ts), pdf-lib, worker only). Everything that doesn't need pdf-lib is in [src/lib/pdf/stamp-layout.ts](src/lib/pdf/stamp-layout.ts) so the UI can import it: the stamp texts (`stampTexts()`, templates from the name engine with `n`, `total`, `date`), template checks, and the geometry. Positions are computed in the page as seen (after `/Rotate`, using the CropBox) and converted with `toPdf()`, so stamps stay upright on rotated pages. Standard fonts are WinAnsi only: unsupported characters become « ? ». [stamp.test.ts](src/lib/pdf/stamp.test.ts) reads the result back with `pdfjs-dist/legacy/build/pdf.mjs` in Node to check text and on-screen position; reuse that to test anything drawn into PDFs.
+
+### Saved templates
+
+`TemplateField` takes an optional `storageKey`: it then shows « Mes modèles » and « Enregistrer ce modèle ». One list per key (`renommage`, `renommage-excel`, `dossiers-renommage`, `decoupe-<source>`, `dossiers-decoupe`), because variables differ. The pure list operations are in [src/lib/saved-templates.ts](src/lib/saved-templates.ts); [src/platform/saved-templates.ts](src/platform/saved-templates.ts) reads `localStorage` through `useSyncExternalStore` (cached per key so the snapshot stays stable, refreshed by the `storage` event from other tabs) and never throws when storage is blocked.
 
 ### Folders ([src/lib/template/folders.ts](src/lib/template/folders.ts))
 

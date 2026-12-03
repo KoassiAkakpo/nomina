@@ -15,10 +15,11 @@ interface FolderFieldProps {
   variables: TemplateVariable[]
   extraVariables?: TemplateVariable[]
   error?: string
+  storageKey?: string
 }
 
 /** Option « Ranger dans des dossiers », avec son modèle (« {date:AAAA}/{date:MM} »). */
-export function FolderField({ enabled, onToggle, value, onChange, presets = [], variables, extraVariables, error }: FolderFieldProps) {
+export function FolderField({ enabled, onToggle, value, onChange, presets = [], variables, extraVariables, error, storageKey }: FolderFieldProps) {
   return (
     <fieldset className="space-y-3 rounded-md border p-3">
       <legend className="px-1">
@@ -46,6 +47,7 @@ export function FolderField({ enabled, onToggle, value, onChange, presets = [], 
             variables={variables}
             extraVariables={extraVariables}
             error={error}
+            storageKey={storageKey}
             hint={
               <>
                 Un <code>/</code> crée un sous-dossier : <code>{'{date:AAAA}/{date:MM}'}</code> range par année, puis par mois. Si le

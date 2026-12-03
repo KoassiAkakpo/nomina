@@ -306,3 +306,28 @@ test('bloque quand un fichier figure sur plusieurs lignes de l’Excel', async (
   await expect(page.getByText('« a.jpg » : lignes 1, 2')).toBeVisible()
   await expect(page.getByRole('button', { name: /Télécharger le ZIP/ })).toBeDisabled()
 })
+
+test('enregistre un modèle et le retrouve après un rechargement', async ({ page }) => {
+  await openTool(page)
+  await page.getByLabel('Ajouter des fichiers').setInputFiles([file('IMG_1.jpg', 'a')])
+  const template = page.getByLabel('Modèle de nom')
+  await template.fill('Gorée Institute {n:001}')
+  await page.getByRole('button', { name: 'Enregistrer ce modèle' }).click()
+  await expect(page.getByRole('button', { name: 'Modèle enregistré' })).toBeDisabled()
+
+  await page.reload()
+  await page.getByRole('tab', { name: 'Renommer des fichiers' }).click()
+  await page.getByLabel('Ajouter des fichiers').setInputFiles([file('IMG_1.jpg', 'a')])
+  await expect(template).toHaveValue('Photo {n:001}')
+  await page.getByRole('button', { name: 'Gorée Institute {n:001}', exact: true }).click()
+  await expect(template).toHaveValue('Gorée Institute {n:001}')
+  await expect(page.getByRole('cell', { name: 'Gorée Institute 001.jpg' })).toBeVisible()
+
+  // Rangé à part : le modèle de dossier ne le propose pas.
+  await page.getByLabel('Ranger dans des dossiers').check()
+  await expect(page.getByRole('button', { name: 'Gorée Institute {n:001}', exact: true })).toHaveCount(1)
+
+  await page.getByRole('button', { name: 'Oublier le modèle « Gorée Institute {n:001} »' }).click()
+  await expect(page.getByRole('button', { name: 'Gorée Institute {n:001}', exact: true })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Enregistrer ce modèle' }).first()).toBeEnabled()
+})

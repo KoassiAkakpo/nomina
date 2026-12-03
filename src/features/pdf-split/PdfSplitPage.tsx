@@ -324,6 +324,7 @@ export function PdfSplitPage() {
             <TemplateField
               value={template}
               onChange={(v) => setTemplates((t) => ({ ...t, [source]: v }))}
+              storageKey={`decoupe-${source}`}
               variables={variables.main}
               extraVariables={variables.extra}
               error={plan.templateError?.message}
@@ -333,6 +334,7 @@ export function PdfSplitPage() {
               onToggle={setFoldersOn}
               value={folderTemplate}
               onChange={setFolderTemplate}
+              storageKey="dossiers-decoupe"
               variables={variables.main}
               extraVariables={variables.extra}
               error={plan.folderError?.message}

@@ -351,6 +351,7 @@ export function BatchRenamePage() {
                 <TemplateField
                   value={template}
                   onChange={setTemplate}
+                  storageKey="renommage"
                   variables={BUILTIN_VARIABLES.map((v) => ({ insert: v.insert, title: v.title }))}
                   error={plan.templateError?.message}
                 />
@@ -399,6 +400,7 @@ export function BatchRenamePage() {
                       setExcelTemplate(v)
                       setExcelTemplateTouched(true)
                     }}
+                    storageKey="renommage-excel"
                     variables={sheet.columns.map((c) => ({ insert: `{${c}}`, label: c, title: `Colonne « ${c} »` }))}
                     extraVariables={BUILTIN_VARIABLES.map((v) => ({ insert: v.insert, title: v.title }))}
                     error={plan.templateError?.message}
@@ -453,6 +455,7 @@ export function BatchRenamePage() {
               value={folderTemplate}
               onChange={setFolderTemplate}
               presets={FOLDER_PRESETS}
+              storageKey="dossiers-renommage"
               variables={
                 naming === 'excel' && sheet
                   ? sheet.columns.map((c) => ({ insert: `{${c}}`, label: c, title: `Colonne « ${c} »` }))

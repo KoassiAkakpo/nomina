@@ -122,6 +122,15 @@ Règles :
 - Le renommage se fait en deux temps (nom temporaire, puis nom final). Échanger deux noms ou ne changer que la casse marche donc sans souci. Si une étape échoue, tout est remis comme avant.
 - Avec « Ajouter un dossier », les fichiers des sous-dossiers sont tous mis à plat dans le ZIP.
 
+### Mes modèles ✅
+
+Sous chaque champ de modèle (nom, nom d'après Excel, dossier, et nom de la découpe pour chaque façon de découper) : bouton « Enregistrer ce modèle ».
+
+- Les modèles enregistrés s'affichent dans « Mes modèles ». Un clic remet le modèle dans le champ, la croix l'oublie.
+- Chaque champ a sa propre liste, car les variables ne sont pas les mêmes (`{datefichier}` dans le renommage, les colonnes Excel dans la découpe…).
+- Les modèles restent dans le navigateur, sur cet ordinateur, et sont retrouvés à la visite suivante, même hors ligne. Les 12 derniers sont gardés.
+- Un modèle qui contient une erreur ne peut pas être enregistré.
+
 ### Chercher les doublons ✅
 
 Dans l'outil de renommage, dès qu'il y a au moins deux fichiers : bouton « Chercher les doublons ». Il trouve les fichiers au contenu identique, quel que soit leur nom.
@@ -173,7 +182,7 @@ Une option « Ranger dans des dossiers » dans le renommage et dans la découpe 
 - ✅ **Ranger dans des dossiers selon un modèle** : fait, dans le renommage et dans la découpe, voir « Ranger dans des dossiers » plus haut.
 - ✅ **Historique et annulation** : fait, juste après le renommage ou plus tard avec le journal CSV, voir « Annuler un renommage précédent » plus haut.
 - ✅ **Détecter les doublons** : fait, voir « Chercher les doublons » plus haut.
-- 📋 **Modèles sauvegardés** : retrouver ses modèles préférés d'une session à l'autre.
+- ✅ **Modèles sauvegardés** : fait, voir « Mes modèles » plus haut.
 - 📋 **Variables issues des photos** : date de prise de vue, appareil (données EXIF).
 
 ### Images
