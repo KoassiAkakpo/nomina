@@ -100,3 +100,56 @@ test('une seule image se télécharge directement, et une image abîmée est sig
   await page.getByRole('button', { name: 'Vider la liste' }).click()
   await expect(page.getByRole('row', { name: /photo\.png/ })).toHaveCount(0)
 })
+
+/** Insère un bloc EXIF (marque « Canon », orientation) juste après le début d'un JPEG. */
+function withExif(jpeg: Buffer, orientation: number) {
+  const tiff = Buffer.alloc(8 + 2 + 2 * 12 + 4)
+  tiff.write('II', 0, 'latin1')
+  tiff.writeUInt16LE(42, 2)
+  tiff.writeUInt32LE(8, 4)
+  tiff.writeUInt16LE(2, 8)
+  tiff.writeUInt16LE(0x010f, 10) // Make : « Canon » ne tient pas dans 4 octets, on écrit « Cano »
+  tiff.writeUInt16LE(2, 12)
+  tiff.writeUInt32LE(4, 14)
+  tiff.write('Cano', 18, 'latin1')
+  tiff.writeUInt16LE(0x0112, 22) // Orientation
+  tiff.writeUInt16LE(3, 24)
+  tiff.writeUInt32LE(1, 26)
+  tiff.writeUInt16LE(orientation, 30)
+  const payload = Buffer.concat([Buffer.from('Exif\0\0', 'latin1'), tiff, Buffer.from('GPS 14.6937N 17.4441W', 'latin1')])
+  const head = Buffer.from([0xff, 0xe1, 0, 0])
+  head.writeUInt16BE(payload.length + 2, 2)
+  return Buffer.concat([jpeg.subarray(0, 2), head, payload, jpeg.subarray(2)])
+}
+
+test('efface les métadonnées des photos, même quand l’original est gardé', async ({ page }) => {
+  await openTool(page)
+  // Une photo bruitée, très compressée : la réencoder en qualité normale la rendrait plus lourde.
+  const base64 = await page.evaluate(async () => {
+    const canvas = new OffscreenCanvas(80, 60)
+    const ctx = canvas.getContext('2d')!
+    for (let x = 0; x < 80; x += 4) for (let y = 0; y < 60; y += 4) {
+      ctx.fillStyle = `rgb(${(x * 37 + y * 11) % 256}, ${(x * 7 + y * 53) % 256}, ${(x * y) % 256})`
+      ctx.fillRect(x, y, 4, 4)
+    }
+    const blob = await canvas.convertToBlob({ type: 'image/jpeg', quality: 0.3 })
+    const bytes = new Uint8Array(await blob.arrayBuffer())
+    return btoa(String.fromCharCode(...bytes))
+  })
+  const jpeg = Buffer.from(base64, 'base64')
+  await page.getByLabel('Images', { exact: true }).setInputFiles([
+    { name: 'droite.jpg', mimeType: 'image/jpeg', buffer: withExif(jpeg, 1) },
+    { name: 'couchee.jpg', mimeType: 'image/jpeg', buffer: withExif(jpeg, 6) },
+  ])
+  await page.getByLabel('Taille').selectOption('Taille d’origine')
+  const downloadPromise = page.waitForEvent('download')
+  await page.getByRole('button', { name: 'Convertir et télécharger le ZIP (2 images)' }).click()
+  const files = unzipSync(new Uint8Array(await readFile(await (await downloadPromise).path())))
+
+  // Gardée, mais sans son EXIF : exactement l'image d'origine.
+  await expect(page.getByRole('row', { name: /droite\.jpg.*original gardé/ })).toBeVisible()
+  expect(Buffer.from(files['droite.jpg']).equals(jpeg)).toBe(true)
+  // À tourner : réencodée, debout, et sans EXIF non plus.
+  expect(jpegSize(files['couchee.jpg'])).toEqual({ width: 60, height: 80 })
+  for (const data of Object.values(files)) expect(Buffer.from(data).toString('latin1')).not.toMatch(/Exif|Cano|GPS/)
+})

@@ -1,4 +1,5 @@
 import { expose, transfer } from 'comlink'
+import { stripImageMetadata } from '@/lib/image/metadata'
 import { fitWithin } from '@/lib/image/size'
 
 export interface EncodeOptions {
@@ -12,7 +13,7 @@ export interface Encoded {
   data: Uint8Array
   width: number
   height: number
-  /** L'original était déjà plus léger, dans le même format et à la même taille : on l'a gardé tel quel. */
+  /** L'original était déjà plus léger, dans le même format et à la même taille : on l'a gardé, sans ses métadonnées. */
   keptOriginal: boolean
 }
 
@@ -50,9 +51,17 @@ const api = {
     // Un navigateur qui ne sait pas écrire ce format renvoie du PNG sans prévenir.
     if (out.type !== options.mime) throw new Error(`ce navigateur ne sait pas enregistrer au format ${options.mime.replace('image/', '').toUpperCase()}`)
 
-    const keptOriginal = !resized && blob.type === options.mime && blob.size <= out.size
-    const data = new Uint8Array(await (keptOriginal ? blob : out).arrayBuffer())
-    return transfer({ data, width, height, keptOriginal }, [data.buffer])
+    // L'image réencodée n'a plus aucune métadonnée. L'original, s'il est plus léger, est gardé mais
+    // nettoyé (GPS, appareil, date…), sans perte. S'il ne peut pas l'être, c'est la version réencodée qui part.
+    if (!resized && blob.type === options.mime && blob.size <= out.size) {
+      const stripped = stripImageMetadata(new Uint8Array(await blob.arrayBuffer()), options.mime)
+      if (stripped && stripped.byteLength <= out.size) {
+        const data = new Uint8Array(stripped)
+        return transfer({ data, width, height, keptOriginal: true }, [data.buffer])
+      }
+    }
+    const data = new Uint8Array(await out.arrayBuffer())
+    return transfer({ data, width, height, keptOriginal: false }, [data.buffer])
   },
 
   /** Petite image d'aperçu (plus grand côté : `size` pixels), en WebP, ou en PNG si le navigateur ne sait pas. */

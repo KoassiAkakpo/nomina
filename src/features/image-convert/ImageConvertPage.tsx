@@ -224,9 +224,9 @@ export function ImageConvertPage() {
               )}
             </div>
             <p className="text-sm text-muted-foreground">
-              Les images ne sont jamais agrandies. Les informations de la photo (date de prise de vue, appareil, lieu) ne sont pas gardées :
-              pratique pour partager une photo sans dévoiler où elle a été prise. Si une image est déjà plus légère dans le même format et à
-              la même taille, elle est gardée telle quelle.
+              Les images ne sont jamais agrandies. Les informations de la photo (position GPS, appareil, date de prise de vue, logiciel,
+              commentaires) sont toujours effacées : pratique pour partager une photo sans dévoiler où elle a été prise. Si une image est
+              déjà plus légère dans le même format et à la même taille, l’original est gardé, mais nettoyé lui aussi.
             </p>
           </Step>
 

@@ -1,4 +1,5 @@
 import { degrees, PDFDocument, type PDFPage } from 'pdf-lib'
+import { cleanPage, createCleanDocument } from './clean'
 import type { ProgressCallback } from './split'
 import { stampDocument, type StampFonts, type StampOptions } from './stamp'
 
@@ -14,7 +15,7 @@ export interface PageSpec {
  * Assemble un PDF à partir de pages prises dans plusieurs PDF, dans l'ordre de `pages`.
  * Chaque source n'est chargée qu'une fois, et seules les pages utilisées sont copiées.
  * `stamps` ajoute ensuite numéros, texte et filigrane, d'après la rotation finale des pages, avec les
- * polices `fonts` pour les textes hors de l'alphabet latin.
+ * polices `fonts` pour les textes hors de l'alphabet latin. Le résultat n'a aucune métadonnée (voir clean.ts).
  */
 export async function assemblePdf(
   sources: Uint8Array[],
@@ -22,7 +23,7 @@ export async function assemblePdf(
   { stamps, fonts, onProgress }: { stamps?: StampOptions; fonts?: StampFonts; onProgress?: ProgressCallback } = {},
 ): Promise<Uint8Array> {
   if (pages.length === 0) throw new Error('Aucune page à assembler.')
-  const out = await PDFDocument.create()
+  const out = await createCleanDocument()
   const loaded = new Map<number, PDFDocument>()
 
   // Les pages de chaque source sont copiées en une fois (les ressources partagées ne sont copiées qu'une fois).
@@ -50,7 +51,7 @@ export async function assemblePdf(
     used.add(page)
     const rotation = (((page.getRotation().angle + spec.rotation) % 360) + 360) % 360
     page.setRotation(degrees(rotation))
-    out.addPage(page)
+    out.addPage(cleanPage(page))
     onProgress?.(n + 1, pages.length)
   }
   if (stamps) await stampDocument(out, stamps, fonts)

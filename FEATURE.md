@@ -221,7 +221,7 @@ Un onglet à part, « Convertir des images ». On ajoute des images (glisser-dé
 
 ### Confidentialité
 
-- 📋 **Effacer les métadonnées** : position GPS et appareil dans les photos converties, auteur et logiciel dans les PDF produits.
+- ✅ **Effacer les métadonnées**, toujours, sans option à cocher. Photos converties : position GPS, appareil, date de prise de vue, logiciel et commentaires disparaissent, y compris quand l'original plus léger est gardé (il est nettoyé sans perte, profil de couleur conservé ; une photo à faire pivoter est réencodée pour rester debout). PDF découpés et fusionnés : ni auteur, ni titre, ni logiciel, ni dates, ni les métadonnées accrochées aux pages (XMP, données d'Illustrator ou Photoshop).
 
 ### Travail en équipe
 
