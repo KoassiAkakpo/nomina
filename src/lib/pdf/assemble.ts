@@ -1,5 +1,6 @@
 import { degrees, PDFDocument, type PDFPage } from 'pdf-lib'
 import { cleanPage, createCleanDocument } from './clean'
+import { compressImages, type CompressionLevel, type CompressionReport, type ImageCodec } from './compress'
 import type { ProgressCallback } from './split'
 import { stampDocument, type StampFonts, type StampOptions } from './stamp'
 
@@ -15,13 +16,19 @@ export interface PageSpec {
  * Assemble un PDF à partir de pages prises dans plusieurs PDF, dans l'ordre de `pages`.
  * Chaque source n'est chargée qu'une fois, et seules les pages utilisées sont copiées.
  * `stamps` ajoute ensuite numéros, texte et filigrane, d'après la rotation finale des pages, avec les
- * polices `fonts` pour les textes hors de l'alphabet latin. Le résultat n'a aucune métadonnée (voir clean.ts).
+ * polices `fonts` pour les textes hors de l'alphabet latin. `compression` allège les images (voir compress.ts).
+ * Le résultat n'a aucune métadonnée (voir clean.ts).
  */
 export async function assemblePdf(
   sources: Uint8Array[],
   pages: PageSpec[],
-  { stamps, fonts, onProgress }: { stamps?: StampOptions; fonts?: StampFonts; onProgress?: ProgressCallback } = {},
-): Promise<Uint8Array> {
+  {
+    stamps,
+    fonts,
+    compression,
+    onProgress,
+  }: { stamps?: StampOptions; fonts?: StampFonts; compression?: { level: CompressionLevel; codec: ImageCodec }; onProgress?: ProgressCallback } = {},
+): Promise<{ pdf: Uint8Array; compression?: CompressionReport }> {
   if (pages.length === 0) throw new Error('Aucune page à assembler.')
   const out = await createCleanDocument()
   const loaded = new Map<number, PDFDocument>()
@@ -54,6 +61,8 @@ export async function assemblePdf(
     out.addPage(cleanPage(page))
     onProgress?.(n + 1, pages.length)
   }
+  // Avant les tampons : une signature ajoutée ensuite reste nette.
+  const report = compression && (await compressImages(out, compression.level, compression.codec))
   if (stamps) await stampDocument(out, stamps, fonts)
-  return out.save()
+  return { pdf: await out.save(), compression: report }
 }

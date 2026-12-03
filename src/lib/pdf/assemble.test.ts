@@ -18,7 +18,7 @@ describe('assemblePdf', () => {
   it('fusionne, réordonne et fait pivoter les pages', async () => {
     const a = await makePdf(3, 200)
     const b = await makePdf(2, 300, 90)
-    const out = await assemblePdf(
+    const { pdf: out } = await assemblePdf(
       [a, b],
       [
         { source: 1, index: 1, rotation: 0 },
@@ -33,7 +33,7 @@ describe('assemblePdf', () => {
 
   it('accepte deux fois la même page', async () => {
     const a = await makePdf(1, 200)
-    const out = await assemblePdf([a], [{ source: 0, index: 0, rotation: 0 }, { source: 0, index: 0, rotation: 180 }])
+    const { pdf: out } = await assemblePdf([a], [{ source: 0, index: 0, rotation: 0 }, { source: 0, index: 0, rotation: 180 }])
     expect(await describe_(out)).toEqual(['200@0', '200@180'])
   })
 

@@ -42,7 +42,7 @@ describe('PDF produits sans métadonnées', () => {
 
   it('la fusion non plus', async () => {
     const source = await talkativePdf()
-    const out = await assemblePdf([source], [{ source: 0, index: 1, rotation: 0 }, { source: 0, index: 0, rotation: 90 }])
+    const { pdf: out } = await assemblePdf([source], [{ source: 0, index: 1, rotation: 0 }, { source: 0, index: 0, rotation: 90 }])
     const { info, text } = await metadataOf(out)
     expect(info).not.toHaveProperty('Author')
     expect(info).not.toHaveProperty('Producer')

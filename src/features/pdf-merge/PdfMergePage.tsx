@@ -7,8 +7,9 @@ import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { plural } from '@/lib/format'
+import { formatSize, plural } from '@/lib/format'
 import { describePdfError } from '@/lib/pdf/errors'
+import { COMPRESSION_LEVELS, type CompressionLevel } from '@/lib/pdf/compress-levels'
 import { isPageImageName, PAGE_IMAGE_EXTENSIONS } from '@/lib/pdf/image-page'
 import { zipFiles, type OutputFile } from '@/lib/zip'
 import { splitExtension } from '@/lib/template'
@@ -80,6 +81,8 @@ export function PdfMergePage() {
   const [name, setName] = useState<string>()
   const [saving, setSaving] = useState<Saving>({ status: 'idle' })
   const [stamps, setStamps] = useState<StampSettings>(DEFAULT_STAMPS)
+  const [compression, setCompression] = useState<CompressionLevel>()
+  const [saved, setSaved] = useState<{ size: number; before: number; compressed: number }>()
   const [imageExport, setImageExport] = useState<{ format: ImageExportFormat; dpi: number }>({ format: 'jpeg', dpi: 150 })
   // Date des aperçus. Au moment d'enregistrer, on reprend la date du jour.
   const [today] = useState(() => new Date())
@@ -104,6 +107,7 @@ export function PdfMergePage() {
 
   const addFiles = async (added: File[]) => {
     setSaving({ status: 'idle' })
+    setSaved(undefined)
     const fresh = added.map((file) => ({ id: `f${nextId.current++}`, file, status: 'loading' as const }))
     setEntries((list) => [...list, ...fresh])
     // Un fichier après l'autre, pour que les pages arrivent dans l'ordre d'ajout.
@@ -139,6 +143,7 @@ export function PdfMergePage() {
   }
 
   const removeFile = (id: string) => {
+    setSaved(undefined)
     renders.current.get(id)?.abort()
     setEntries((list) => list.filter((e) => e.id !== id))
     setPages((list) => list.filter((p) => p.fileId !== id))
@@ -169,15 +174,14 @@ export function PdfMergePage() {
   }, [stampCheck, plan.specs.length])
 
   /** Le PDF final, avec ses tampons : à télécharger, ou à rendre en images. */
-  const finalPdf = async () => {
+  const finalPdf = async (compression?: CompressionLevel) => {
     const options = checkStamps(stamps, new Date()).options
     // Arabe, cyrillique, ŋ… : la police qu'il faut est téléchargée (une seule fois) avant l'assemblage.
     const fonts = options ? await loadStampFonts(stampFonts(plan.specs.length, options)) : undefined
     return pdfWorker().assemble(
       ready.map((e) => e.bytes),
       plan.specs,
-      options,
-      fonts,
+      { stamps: options, fonts, compression },
       // Le dernier message du worker peut arriver après la fin : il ne doit pas relancer l'indicateur.
       proxy((done: number, total: number) => setSaving((s) => (s.status === 'running' && !s.label ? { status: 'running', done, total } : s))),
     )
@@ -188,7 +192,7 @@ export function PdfMergePage() {
     const format = IMAGE_EXPORT_FORMATS.find((f) => f.value === imageExport.format)!
     setSaving({ status: 'running', done: 0, total: plan.specs.length })
     try {
-      const pdf = await finalPdf()
+      const { pdf } = await finalPdf()
       const count = plan.specs.length
       const names = pageImageNames(outputName, count, format.ext)
       const images: OutputFile[] = []
@@ -217,10 +221,13 @@ export function PdfMergePage() {
   const save = async () => {
     if (!plan.ready || !stampCheck.ok) return
     setSaving({ status: 'running', done: 0, total: plan.specs.length })
+    setSaved(undefined)
     try {
-      const pdf = await finalPdf()
+      const { pdf, compression: report } = await finalPdf(compression)
       downloadBlob(pdf as Uint8Array<ArrayBuffer>, plan.fileName, 'application/pdf')
       setSaving({ status: 'idle' })
+      // Ce qu'on a gagné, par rapport aux fichiers ajoutés (le PDF d'origine, s'il n'y en a qu'un).
+      if (report) setSaved({ size: pdf.byteLength, before: ready.reduce((n, e) => n + e.bytes.byteLength, 0), compressed: report.compressed })
     } catch (e) {
       setSaving({ status: 'error', message: describePdfError(e) })
     }
@@ -302,10 +309,43 @@ export function PdfMergePage() {
               {plural(plan.specs.length, 'page')}
               {plan.deletedCount > 0 && ` (${plan.deletedCount} ${plan.deletedCount > 1 ? 'pages supprimées' : 'page supprimée'})`}.
             </p>
+            <div className="flex flex-wrap items-center gap-3">
+              <label className="flex items-center gap-2 text-sm">
+                <input type="checkbox" checked={compression !== undefined} onChange={(e) => setCompression(e.target.checked ? 'moyenne' : undefined)} />
+                Alléger le PDF
+              </label>
+              {compression && (
+                <select
+                  aria-label="Compression"
+                  value={compression}
+                  onChange={(e) => setCompression(e.target.value as CompressionLevel)}
+                  className="h-9 rounded-md border border-input bg-transparent px-2 text-sm"
+                >
+                  {COMPRESSION_LEVELS.map((l) => (
+                    <option key={l.value} value={l.value}>
+                      {l.label}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </div>
+            {compression && (
+              <p className="text-xs text-muted-foreground">
+                Les photos et les scans en couleur sont réduits et réenregistrés en JPEG. Le texte, les dessins et la mise en page ne
+                changent pas, et la transparence est gardée. Les images en noir et blanc ou en CMJN restent telles quelles.
+              </p>
+            )}
             <Button onClick={save} disabled={!canSave}>
               {saving.status === 'running' && !saving.label ? <Loader2 className="animate-spin" /> : <Download />}
               {saving.status === 'running' && !saving.label ? `Assemblage… ${saving.done}/${saving.total}` : 'Télécharger le PDF'}
             </Button>
+            {saved && (
+              <p role="status" className="text-sm">
+                {saved.compressed === 0
+                  ? `Aucune image à alléger : ce PDF n’a pas d’image lourde que Nomina sait réduire. Il fait ${formatSize(saved.size)}.`
+                  : `${plural(saved.compressed, 'image')} allégée${saved.compressed > 1 ? 's' : ''} : le PDF fait ${formatSize(saved.size)} (${formatSize(saved.before)} avant, ${Math.max(0, Math.round((1 - saved.size / saved.before) * 100))} % de moins).`}
+              </p>
+            )}
             <fieldset className="space-y-3 border-t pt-4">
               <legend className="sr-only">Les pages en images</legend>
               <p className="text-sm font-medium" aria-hidden>

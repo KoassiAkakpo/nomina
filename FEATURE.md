@@ -204,7 +204,7 @@ Un onglet à part, « Convertir des images ». On ajoute des images (glisser-dé
 - ✅ **Tampons avec d'autres alphabets** : fait, dans l'outil de fusion (arabe, hébreu, grec, cyrillique, lettres africaines).
 - ✅ **Images vers PDF et PDF vers images** : l'outil de fusion accepte des images (JPG, PNG, WebP, HEIC) à côté des PDF. Chacune devient une page A4 dans le sens de la photo (portrait ou paysage), redressée, sans ses métadonnées. À l'étape « Enregistrer », « Ou les pages en images » rend chaque page finale (pivotée, numérotée, tamponnée) en JPG ou PNG, à 150 ou 300 dpi, dans un ZIP (ou une seule image pour une page).
 - ✅ **Tampon image** : dans l'outil de fusion, « Ajouter une image » pose un logo ou une signature (PNG, JPG ou WebP) sur toutes les pages, la première ou la dernière, dans un coin ou au centre d'un bord, à la largeur voulue en cm. La transparence d'un PNG est gardée, la rotation d'une photo prise au téléphone aussi, et l'image n'est embarquée qu'une fois dans le PDF.
-- 📋 **Compresser un PDF** : réencoder les images qu'il contient pour alléger les pièces jointes trop lourdes.
+- ✅ **Compresser un PDF** : dans l'outil de fusion, « Alléger le PDF » (légère, moyenne ou forte) réduit les photos et les scans en couleur ou en gris et les réenregistre en JPEG. Le texte, les dessins et la mise en page ne bougent pas, la transparence est gardée, et une image n'est remplacée que si elle y gagne au moins 10 %. Les images CMJN, 1 bit ou masquées restent telles quelles. Un message dit combien d'images ont été allégées et le gain.
 
 ### Autour du renommage
 

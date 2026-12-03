@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test'
 import { unzipSync } from 'fflate'
 import { readFile } from 'node:fs/promises'
-import { PDFDocument } from 'pdf-lib'
+import { PDFDict, PDFDocument, PDFName, type PDFRawStream } from 'pdf-lib'
 
 /** PDF dont les pages ont pour largeur `base`, `base + 1`… pour les reconnaître dans le résultat. */
 async function makePdf(pages: number, base: number) {
@@ -303,4 +303,44 @@ test('ajoute une photo comme une page A4, puis exporte les pages en images', asy
   // 300 × 200 points à 150 dpi : 625 × 417 pixels.
   expect(jpegSize(images['Contrat - fusionné - page 01.jpg'])).toEqual({ width: 625, height: 417 })
   expect(jpegSize(images['Contrat - fusionné - page 03.jpg'])).toEqual({ width: 1754, height: 1241 })
+})
+
+test('allège un PDF scanné en réduisant ses images', async ({ page }) => {
+  await page.goto('/')
+  await page.getByRole('tab', { name: 'Fusionner et organiser' }).click()
+  // Un « scan » : une photo de 2400 × 1800, peu compressée, sur une page A4.
+  const base64 = await page.evaluate(async () => {
+    const canvas = new OffscreenCanvas(2400, 1800)
+    const ctx = canvas.getContext('2d')!
+    for (let x = 0; x < 2400; x += 6) for (let y = 0; y < 1800; y += 6) {
+      ctx.fillStyle = `rgb(${(x * 13 + y * 7) % 256}, ${(x * 3 + y * 17) % 256}, ${(x ^ y) % 256})`
+      ctx.fillRect(x, y, 6, 6)
+    }
+    const bytes = new Uint8Array(await (await canvas.convertToBlob({ type: 'image/jpeg', quality: 0.95 })).arrayBuffer())
+    let s = ''
+    for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000))
+    return btoa(s)
+  })
+  const scan = await PDFDocument.create()
+  const image = await scan.embedJpg(Buffer.from(base64, 'base64'))
+  scan.addPage([595, 842]).drawImage(image, { x: 0, y: 0, width: 595, height: 446 })
+  const before = Buffer.from(await scan.save())
+  await page.getByLabel('Fichiers PDF ou images').setInputFiles({ name: 'Scan.pdf', mimeType: 'application/pdf', buffer: before })
+
+  await page.getByLabel('Alléger le PDF').check()
+  await page.getByLabel('Compression').selectOption('Forte (écran, e-mail)')
+  const downloadPromise = page.waitForEvent('download')
+  await page.getByRole('button', { name: 'Télécharger le PDF' }).click()
+  const after = await readFile(await (await downloadPromise).path())
+  await expect(page.getByRole('status').filter({ hasText: '1 image allégée' })).toBeVisible()
+
+  expect(after.length).toBeLessThan(before.length / 2)
+  const doc = await PDFDocument.load(after)
+  const xobjects = doc.getPage(0).node.Resources()!.lookup(PDFName.of('XObject'), PDFDict)
+  const [ref] = xobjects.values()
+  const stream = doc.context.lookup(ref) as PDFRawStream
+  expect(String(stream.dict.get(PDFName.of('Width')))).toBe('1200')
+  expect(String(stream.dict.get(PDFName.of('Height')))).toBe('900')
+  // La page n'a pas bougé : l'image est toujours dessinée à la même taille.
+  expect(doc.getPage(0).getSize()).toEqual({ width: 595, height: 842 })
 })
