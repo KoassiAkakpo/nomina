@@ -19,32 +19,48 @@ export default function App() {
   const tool = TOOLS.find((t) => t.id === active)!
 
   return (
-    <div className="mx-auto min-h-screen max-w-5xl px-4 py-8 text-foreground">
-      <header className="mb-6">
-        <h1 className="text-2xl font-semibold">Nomina</h1>
-        <p className="text-sm text-muted-foreground">Découpe, renomme et range tes fichiers, sans qu’ils quittent ton ordinateur.</p>
+    <div className="mx-auto min-h-screen max-w-5xl px-3 py-6 text-foreground sm:px-6 sm:py-10">
+      <header className="mb-7 flex items-center gap-3 px-1">
+        <img src="/favicon.svg" alt="" className="size-10 shrink-0" />
+        <div>
+          <h1 className="text-2xl leading-tight font-bold tracking-tight">Nomina</h1>
+          <p className="text-sm text-muted-foreground">Découpe, renomme et range tes fichiers, sans qu’ils quittent ton ordinateur.</p>
+        </div>
       </header>
 
-      <div role="tablist" className="mb-6 flex gap-2 border-b">
-        {TOOLS.map((t) => (
-          <button
-            key={t.id}
-            role="tab"
-            id={`tab-${t.id}`}
-            aria-selected={t.id === active}
-            aria-controls={`panel-${t.id}`}
-            onClick={() => setActive(t.id)}
-            className={cn(
-              '-mb-px border-b-2 px-3 py-2 text-sm font-medium',
-              t.id === active ? 'border-primary text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground',
-            )}
-          >
-            {t.label}
-          </button>
-        ))}
+      {/* Onglets d'intercalaire : l'onglet actif se raccorde à la feuille en dessous. */}
+      <div role="tablist" className="relative z-10 -mb-px flex gap-1 overflow-x-auto px-2 sm:px-4">
+        {TOOLS.map((t) => {
+          const selected = t.id === active
+          return (
+            <button
+              key={t.id}
+              role="tab"
+              id={`tab-${t.id}`}
+              aria-selected={selected}
+              aria-controls={`panel-${t.id}`}
+              onClick={() => setActive(t.id)}
+              className={cn(
+                'relative shrink-0 rounded-t-lg border border-b-0 px-3.5 py-2.5 text-sm font-semibold whitespace-nowrap transition-colors sm:px-5',
+                'focus-visible:outline-2 focus-visible:outline-offset-[-4px] focus-visible:outline-ring',
+                selected
+                  ? 'border-border bg-sheet text-primary after:absolute after:inset-x-0 after:-bottom-px after:h-px after:bg-sheet'
+                  : 'border-transparent text-muted-foreground hover:bg-sheet/60 hover:text-foreground',
+              )}
+            >
+              {selected && <span aria-hidden className="absolute inset-x-3 top-0 h-[3px] rounded-b-sm bg-label" />}
+              {t.label}
+            </button>
+          )
+        })}
       </div>
 
-      <main role="tabpanel" id={`panel-${tool.id}`} aria-labelledby={`tab-${tool.id}`}>
+      <main
+        role="tabpanel"
+        id={`panel-${tool.id}`}
+        aria-labelledby={`tab-${tool.id}`}
+        className="rounded-xl border bg-sheet px-4 py-6 shadow-[0_1px_2px_rgb(31_42_92/0.06),0_8px_24px_-12px_rgb(31_42_92/0.12)] sm:px-8 sm:py-8"
+      >
         <tool.Page />
       </main>
     </div>

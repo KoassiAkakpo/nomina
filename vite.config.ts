@@ -13,7 +13,7 @@ export default defineConfig({
       registerType: 'autoUpdate',
       workbox: {
         // .mjs pour le worker de pdf.js, sinon le mode « d'après le texte » ne marche pas hors ligne.
-        globPatterns: ['**/*.{js,mjs,css,html,ico,png,svg,webmanifest}'],
+        globPatterns: ['**/*.{js,mjs,css,html,ico,png,svg,webmanifest,woff2}'],
         // Le décodeur HEIC (libheif, ~3 Mo) n'est pas précaché : il est téléchargé au premier fichier
         // HEIC, puis gardé en cache pour le hors ligne.
         globIgnores: ['**/heic-to-*.js'],

@@ -1,5 +1,6 @@
 import { TemplateField, type TemplateVariable } from '@/components/TemplateField'
 import { Button } from '@/components/ui/button'
+import { cn } from '@/lib/utils'
 
 export interface FolderPreset {
   label: string
@@ -21,7 +22,7 @@ interface FolderFieldProps {
 /** Option « Ranger dans des dossiers », avec son modèle (« {date:AAAA}/{date:MM} »). */
 export function FolderField({ enabled, onToggle, value, onChange, presets = [], variables, extraVariables, error, storageKey }: FolderFieldProps) {
   return (
-    <fieldset className="space-y-3 rounded-md border p-3">
+    <fieldset className={cn('space-y-3 rounded-md border p-3', !enabled && 'border-transparent py-0')}>
       <legend className="px-1">
         <label className="flex items-center gap-2 text-sm font-medium">
           <input type="checkbox" checked={enabled} onChange={(e) => onToggle(e.target.checked)} />

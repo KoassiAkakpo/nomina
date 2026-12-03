@@ -1,10 +1,20 @@
 @import "tailwindcss";
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
+/* Polices auto-hébergées (aucune requête vers un service tiers), précachées pour le hors ligne. */
+@import "@fontsource-variable/atkinson-hyperlegible-next";
+@import "@fontsource-variable/atkinson-hyperlegible-mono";
 
 @custom-variant dark (&:is(.dark *));
 
 @theme inline {
+    /* Atkinson Hyperlegible : dessinée pour qu'on ne confonde pas 0 et O, l, 1 et I. Ça compte pour des noms de fichiers. */
+    --font-sans: "Atkinson Hyperlegible Next Variable", ui-sans-serif, system-ui, sans-serif;
+    --font-mono: "Atkinson Hyperlegible Mono Variable", ui-monospace, monospace;
+    --color-label: var(--label);
+    --color-label-foreground: var(--label-foreground);
+    --color-label-soft: var(--label-soft);
+    --color-sheet: var(--sheet);
     --radius-sm: calc(var(--radius) * 0.6);
     --radius-md: calc(var(--radius) * 0.8);
     --radius-lg: var(--radius);
@@ -46,38 +56,44 @@
 }
 
 :root {
-    --radius: 0.625rem;
-    --background: oklch(1 0 0);
-    --foreground: oklch(0.145 0 0);
-    --card: oklch(1 0 0);
-    --card-foreground: oklch(0.145 0 0);
-    --popover: oklch(1 0 0);
-    --popover-foreground: oklch(0.145 0 0);
-    --primary: oklch(0.205 0 0);
-    --primary-foreground: oklch(0.985 0 0);
-    --secondary: oklch(0.97 0 0);
-    --secondary-foreground: oklch(0.205 0 0);
-    --muted: oklch(0.97 0 0);
-    --muted-foreground: oklch(0.556 0 0);
-    --accent: oklch(0.97 0 0);
-    --accent-foreground: oklch(0.205 0 0);
-    --destructive: oklch(0.577 0.245 27.325);
-    --border: oklch(0.922 0 0);
-    --input: oklch(0.922 0 0);
-    --ring: oklch(0.708 0 0);
-    --chart-1: oklch(0.87 0 0);
-    --chart-2: oklch(0.556 0 0);
-    --chart-3: oklch(0.439 0 0);
-    --chart-4: oklch(0.371 0 0);
-    --chart-5: oklch(0.269 0 0);
-    --sidebar: oklch(0.985 0 0);
-    --sidebar-foreground: oklch(0.145 0 0);
-    --sidebar-primary: oklch(0.205 0 0);
-    --sidebar-primary-foreground: oklch(0.985 0 0);
-    --sidebar-accent: oklch(0.97 0 0);
-    --sidebar-accent-foreground: oklch(0.205 0 0);
-    --sidebar-border: oklch(0.922 0 0);
-    --sidebar-ring: oklch(0.708 0 0);
+    /* « Le classeur » : encre indigo, papier froid, et l'étiquette ambre du logo. */
+    --radius: 0.5rem;
+    --background: #f5f6fa;
+    --foreground: #1a1e33;
+    --sheet: #ffffff;
+    --card: #ffffff;
+    --card-foreground: #1a1e33;
+    --popover: #ffffff;
+    --popover-foreground: #1a1e33;
+    --primary: #1f2a5c;
+    --primary-foreground: #ffffff;
+    --secondary: #eceef6;
+    --secondary-foreground: #1f2a5c;
+    --muted: #eef0f5;
+    --muted-foreground: #565c74;
+    --accent: #e7eaf4;
+    --accent-foreground: #1f2a5c;
+    --destructive: #c0352b;
+    --border: #dcdfe9;
+    --input: #b9bed0;
+    --ring: #3b4fa8;
+    /* Étiquette : numéros d'étape, onglet actif, surlignage des nouveaux noms. Jamais du texte ambre sur blanc. */
+    --label: #f2a93b;
+    --label-foreground: #3a2600;
+    --label-soft: #fdefd3;
+    --chart-1: #1f2a5c;
+    --chart-2: #3b4fa8;
+    --chart-3: #f2a93b;
+    --chart-4: #565c74;
+    --chart-5: #b9bed0;
+    --sidebar: #f5f6fa;
+    --sidebar-foreground: #1a1e33;
+    --sidebar-primary: #1f2a5c;
+    --sidebar-primary-foreground: #ffffff;
+    --sidebar-accent: #e7eaf4;
+    --sidebar-accent-foreground: #1f2a5c;
+    --sidebar-border: #dcdfe9;
+    --sidebar-ring: #3b4fa8;
 }
 
 .dark {
@@ -119,6 +135,95 @@
     @apply border-border outline-ring/50;
     }
   body {
-    @apply bg-background text-foreground;
+    @apply bg-background font-sans text-foreground antialiased;
     }
+
+  /*
+   * Cases à cocher et boutons radio maison, sur les vrais <input> : clavier, lecteurs d'écran et
+   * formulaires marchent comme d'habitude. Ça vaut pour tous les champs de l'appli, présents et à venir.
+   */
+  input[type="checkbox"],
+  input[type="radio"] {
+    appearance: none;
+    flex: none;
+    display: inline-grid;
+    place-content: center;
+    width: 1.125rem;
+    height: 1.125rem;
+    margin: 0;
+    border: 1.5px solid var(--input);
+    background: var(--sheet);
+    color: var(--primary-foreground);
+    cursor: pointer;
+    transition: background-color 120ms, border-color 120ms, box-shadow 120ms;
+  }
+  input[type="checkbox"] {
+    border-radius: 0.3rem;
+  }
+  input[type="radio"] {
+    border-radius: 9999px;
+  }
+  input[type="checkbox"]::before,
+  input[type="radio"]::before {
+    content: "";
+    transform: scale(0);
+    transition: transform 120ms ease-out;
+  }
+  input[type="checkbox"]::before {
+    width: 0.75rem;
+    height: 0.75rem;
+    background: currentColor;
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.2 6.3 4.8 8.8 9.8 3.4' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat;
+  }
+  input[type="radio"]::before {
+    width: 0.5rem;
+    height: 0.5rem;
+    border-radius: 9999px;
+    background: var(--primary);
+  }
+  input[type="checkbox"]:checked {
+    border-color: var(--primary);
+    background: var(--primary);
+  }
+  input[type="radio"]:checked {
+    border-color: var(--primary);
+  }
+  input[type="checkbox"]:checked::before,
+  input[type="radio"]:checked::before {
+    transform: scale(1);
+  }
+  input[type="checkbox"]:hover:not(:disabled),
+  input[type="radio"]:hover:not(:disabled) {
+    border-color: var(--primary);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary) 10%, transparent);
+  }
+  input[type="checkbox"]:focus-visible,
+  input[type="radio"]:focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+  input[type="checkbox"]:disabled,
+  input[type="radio"]:disabled {
+    cursor: not-allowed;
+    opacity: 0.5;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    input[type="checkbox"],
+    input[type="radio"],
+    input[type="checkbox"]::before,
+    input[type="radio"]::before {
+      transition: none;
+    }
+  }
+  /* Mode contraste élevé de Windows : on rend la main aux cases du système, qui suivent ses couleurs. */
+  @media (forced-colors: active) {
+    input[type="checkbox"],
+    input[type="radio"] {
+      appearance: auto;
+    }
+    input[type="checkbox"]::before,
+    input[type="radio"]::before {
+      content: none;
+    }
+  }
 }

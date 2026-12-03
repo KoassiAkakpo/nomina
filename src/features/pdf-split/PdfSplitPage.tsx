@@ -4,6 +4,7 @@ import { useMemo, useRef, useState } from 'react'
 import { FileDropZone } from '@/components/FileDropZone'
 import { SheetSelect } from '@/components/SheetSelect'
 import { Step } from '@/components/Step'
+import { ChoiceRow } from '@/components/ChoiceRow'
 import { FolderField } from '@/components/FolderField'
 import { TemplateField, type TemplateVariable } from '@/components/TemplateField'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
@@ -229,7 +230,7 @@ export function PdfSplitPage() {
       <Step n={1} title="Les fichiers">
         <fieldset className="space-y-2">
           <legend className="text-sm font-medium">Découper</legend>
-          <RadioRow name="source" options={SOURCES} value={source} onChange={chooseSource} />
+          <ChoiceRow name="source" options={SOURCES} value={source} onChange={chooseSource} />
         </fieldset>
 
         <div className="grid gap-4 sm:grid-cols-2">
@@ -282,7 +283,7 @@ export function PdfSplitPage() {
         {source === 'excel' && (
           <fieldset className="space-y-2">
             <legend className="text-sm font-medium">Répartition des pages</legend>
-            <RadioRow name="mode" options={MODES} value={mode} onChange={chooseMode} />
+            <ChoiceRow name="mode" options={MODES} value={mode} onChange={chooseMode} />
             <p className="text-sm text-muted-foreground">
               {mode === 'egal'
                 ? 'Chaque ligne de l’Excel correspond à un fichier. Avec 30 pages et 10 lignes, la ligne 1 reçoit les pages 1 à 3, la ligne 2 les pages 4 à 6, etc.'
@@ -399,29 +400,6 @@ export function PdfSplitPage() {
           </Step>
         </>
       )}
-    </div>
-  )
-}
-
-function RadioRow<T extends string>({
-  name,
-  options,
-  value,
-  onChange,
-}: {
-  name: string
-  options: [T, string][]
-  value: T
-  onChange: (value: T) => void
-}) {
-  return (
-    <div className="flex flex-wrap gap-x-6 gap-y-1 text-sm">
-      {options.map(([v, label]) => (
-        <label key={v} className="flex items-center gap-2">
-          <input type="radio" name={name} value={v} checked={value === v} onChange={() => onChange(v)} />
-          {label}
-        </label>
-      ))}
     </div>
   )
 }

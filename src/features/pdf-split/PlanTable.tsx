@@ -23,7 +23,7 @@ export function PlanTable({ items, numberLabel = 'Ligne' }: { items: PlanItem[];
               </TableCell>
               <TableCell className="font-mono text-xs">
                 {item.folder && <span className="text-muted-foreground">{item.folder}/</span>}
-                {item.fileName}
+                {item.notFound ? item.fileName : <mark className="rounded-[3px] bg-label-soft px-1 text-foreground">{item.fileName}</mark>}
               </TableCell>
               <TableCell className="space-x-1 whitespace-normal">
                 {item.empty.length > 0 && (

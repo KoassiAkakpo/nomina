@@ -15,6 +15,7 @@ import {
   Upload,
 } from 'lucide-react'
 import { useMemo, useRef, useState, type DragEvent, type ReactNode } from 'react'
+import { ChoiceRow } from '@/components/ChoiceRow'
 import { FileDropZone } from '@/components/FileDropZone'
 import { FolderField } from '@/components/FolderField'
 import { SheetSelect } from '@/components/SheetSelect'
@@ -360,19 +361,15 @@ export function BatchRenamePage() {
           <Step n={2} title="Le nouveau nom">
             <fieldset className="space-y-2">
               <legend className="sr-only">Comment choisir les nouveaux noms</legend>
-              <div className="flex flex-wrap gap-x-6 gap-y-1 text-sm">
-                {(
-                  [
-                    ['modele', 'Avec un modèle'],
-                    ['excel', 'D’après un fichier Excel'],
-                  ] as const
-                ).map(([value, label]) => (
-                  <label key={value} className="flex items-center gap-2">
-                    <input type="radio" name="naming" value={value} checked={naming === value} onChange={() => setNaming(value)} />
-                    {label}
-                  </label>
-                ))}
-              </div>
+              <ChoiceRow
+                name="naming"
+                options={[
+                  ['modele', 'Avec un modèle'],
+                  ['excel', 'D’après un fichier Excel'],
+                ]}
+                value={naming}
+                onChange={setNaming}
+              />
             </fieldset>
 
             {naming === 'modele' ? (

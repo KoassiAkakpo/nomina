@@ -1,4 +1,5 @@
 import { useId, type ReactNode } from 'react'
+import { cn } from '@/lib/utils'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { POSITIONS, type Position } from '@/lib/pdf/stamp-layout'
@@ -129,7 +130,7 @@ function StampBlock({
   children: ReactNode
 }) {
   return (
-    <fieldset className="space-y-3 rounded-md border p-3">
+    <fieldset className={cn('space-y-3 rounded-md border p-3', !enabled && 'border-transparent py-0')}>
       <legend className="px-1">
         <label className="flex items-center gap-2 text-sm font-medium">
           <input type="checkbox" checked={enabled} onChange={(e) => onToggle(e.target.checked)} />

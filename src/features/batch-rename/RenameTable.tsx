@@ -27,7 +27,7 @@ export function RenameTable({ items }: { items: RenameItem[] }) {
               </TableCell>
               <TableCell className={cn('font-mono text-xs', item.unchanged && 'text-muted-foreground')}>
                 {item.folder && <span className="text-muted-foreground">{item.folder}/</span>}
-                {item.newName}
+                {item.unchanged ? item.newName : <mark className="rounded-[3px] bg-label-soft px-1 text-foreground">{item.newName}</mark>}
               </TableCell>
               <TableCell className="space-x-1 whitespace-normal">
                 {item.notInExcel && <Badge variant="outline">Absent de l’Excel</Badge>}
