@@ -144,6 +144,7 @@ describe('checkStamps', () => {
         numbering: { ...DEFAULT_STAMPS.numbering, enabled: true, template: '{page}' },
         text: { ...DEFAULT_STAMPS.text, enabled: true, size: 200 },
         watermark: { ...DEFAULT_STAMPS.watermark, enabled: true, text: ' ' },
+        image: { ...DEFAULT_STAMPS.image, enabled: true },
       },
       date,
     )
@@ -152,5 +153,21 @@ describe('checkStamps', () => {
     expect(errors.numbering).toMatch(/\{page\}/)
     expect(errors.text).toMatch(/entre 6 et 72/)
     expect(errors.watermark).toMatch(/vide/)
+    expect(errors.image).toMatch(/Choisis une image/)
+  })
+
+  it('traduit le tampon image, sans le fichier ni l’aperçu gardés par la page', () => {
+    const source = { data: new Uint8Array([1]), format: 'png' as const, pixelWidth: 4, pixelHeight: 2, url: 'blob:x' }
+    const image = { ...DEFAULT_STAMPS.image, enabled: true, source, pages: 'derniere' as const }
+    expect(checkStamps({ ...DEFAULT_STAMPS, image }, date).options?.image).toEqual({
+      data: source.data,
+      format: 'png',
+      pixelWidth: 4,
+      pixelHeight: 2,
+      position: 'bas-droite',
+      widthCm: 4,
+      pages: 'derniere',
+    })
+    expect(checkStamps({ ...DEFAULT_STAMPS, image: { ...image, widthCm: 40 } }, date).errors.image).toMatch(/entre 0,5 et 25 cm/)
   })
 })

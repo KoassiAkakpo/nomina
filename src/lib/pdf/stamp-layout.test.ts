@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { MARGIN, placeText, placeWatermark, toPdf, visualSize, type PageBox } from './stamp-layout'
+import { imagePageIndices, MARGIN, placeImage, placeText, placeWatermark, toPdf, visualSize, type PageBox } from './stamp-layout'
 
 const A4 = { x: 0, y: 0, width: 600, height: 800 }
 const box = (rotation: number): PageBox => ({ ...A4, rotation })
@@ -44,5 +44,42 @@ describe('placeWatermark', () => {
     expect(w.size).toBeLessThanOrEqual(800 / 3)
     expect(w.x).toBeGreaterThan(0)
     expect(w.y).toBeGreaterThan(0)
+  })
+})
+
+describe('placeImage', () => {
+  const stamp = { position: 'bas-droite' as const, widthCm: 5, pixelWidth: 400, pixelHeight: 200 }
+
+  it('place l’image dans le coin, à la marge, en gardant ses proportions', () => {
+    const p = placeImage({ x: 0, y: 0, width: 595, height: 842, rotation: 0 }, stamp)
+    expect(p.width).toBeCloseTo(141.73, 1) // 5 cm
+    expect(p.height).toBeCloseTo(70.87, 1)
+    expect(p.x).toBeCloseTo(595 - MARGIN - 141.73, 1)
+    expect(p.y).toBe(MARGIN)
+    expect(p.angle).toBe(0)
+  })
+
+  it('rétrécit une image trop grande pour la page', () => {
+    const p = placeImage({ x: 0, y: 0, width: 300, height: 400, rotation: 0 }, { ...stamp, position: 'haut-gauche', widthCm: 30 })
+    expect(p.width).toBe(300 - 2 * MARGIN)
+    expect(p.height).toBe((300 - 2 * MARGIN) / 2)
+    expect(p.y).toBe(400 - MARGIN - p.height)
+  })
+
+  it('reste à l’endroit sur une page pivotée', () => {
+    // Page de 600 × 800 tournée de 90° : on la voit en 800 × 600.
+    const p = placeImage({ x: 0, y: 0, width: 600, height: 800, rotation: 90 }, { ...stamp, position: 'bas-gauche' })
+    expect(p.angle).toBe(90)
+    expect(p.x).toBe(600 - MARGIN)
+    expect(p.y).toBe(MARGIN)
+  })
+})
+
+describe('imagePageIndices', () => {
+  it('choisit toutes les pages, la première ou la dernière', () => {
+    expect(imagePageIndices(3, 'toutes')).toEqual([0, 1, 2])
+    expect(imagePageIndices(3, 'premiere')).toEqual([0])
+    expect(imagePageIndices(3, 'derniere')).toEqual([2])
+    expect(imagePageIndices(0, 'derniere')).toEqual([])
   })
 })

@@ -94,6 +94,58 @@ export function placeWatermark(box: PageBox, widthAtSize1: number): Placement & 
 }
 
 // ---------------------------------------------------------------------------
+// Tampon image : un logo, une signature scannée.
+
+export type ImagePages = 'toutes' | 'premiere' | 'derniere'
+
+export const IMAGE_PAGES: { value: ImagePages; label: string }[] = [
+  { value: 'toutes', label: 'Toutes les pages' },
+  { value: 'premiere', label: 'La première page' },
+  { value: 'derniere', label: 'La dernière page' },
+]
+
+export interface ImageStamp {
+  /** PNG ou JPEG, prêt à être embarqué (voir src/platform/stamp-image.ts). */
+  data: Uint8Array
+  format: 'png' | 'jpeg'
+  /** Taille en pixels : seul le rapport largeur / hauteur compte. */
+  pixelWidth: number
+  pixelHeight: number
+  position: Position
+  /** Largeur voulue, en centimètres. */
+  widthCm: number
+  pages: ImagePages
+}
+
+const POINTS_PER_CM = 72 / 2.54
+
+/** Pages (à partir de 0) qui reçoivent l'image. */
+export function imagePageIndices(pageCount: number, pages: ImagePages): number[] {
+  if (pageCount <= 0) return []
+  if (pages === 'premiere') return [0]
+  if (pages === 'derniere') return [pageCount - 1]
+  return Array.from({ length: pageCount }, (_, i) => i)
+}
+
+/**
+ * Où dessiner l'image : son coin bas gauche (tel qu'on voit la page), sa taille en points et l'angle.
+ * Elle garde ses proportions et rétrécit si elle ne tient pas entre les marges.
+ */
+export function placeImage(box: PageBox, stamp: Pick<ImageStamp, 'position' | 'widthCm' | 'pixelWidth' | 'pixelHeight'>): Placement & { width: number; height: number } {
+  const page = visualSize(box)
+  const ratio = stamp.pixelHeight / stamp.pixelWidth
+  let width = stamp.widthCm * POINTS_PER_CM
+  const maxWidth = page.width - 2 * MARGIN
+  const maxHeight = page.height - 2 * MARGIN
+  width = Math.min(width, maxWidth, maxHeight / ratio)
+  const height = width * ratio
+  const [vertical, horizontal] = stamp.position.split('-') as ['haut' | 'bas', 'gauche' | 'centre' | 'droite']
+  const vx = horizontal === 'gauche' ? MARGIN : horizontal === 'droite' ? page.width - MARGIN - width : (page.width - width) / 2
+  const vy = vertical === 'bas' ? MARGIN : page.height - MARGIN - height
+  return { ...toPdf(box, vx, vy), width, height }
+}
+
+// ---------------------------------------------------------------------------
 // Textes des tampons. Les modèles utilisent le moteur de noms : {n}, {total}, {date:JJ/MM/AAAA}…
 
 
@@ -115,6 +167,7 @@ export interface StampOptions {
   numbering?: NumberingStamp
   text?: TextStamp
   watermark?: { text: string; opacity: number }
+  image?: ImageStamp
   date: Date
 }
 

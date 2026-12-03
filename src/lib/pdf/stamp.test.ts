@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
-import { degrees, PDFDocument } from 'pdf-lib'
+import { degrees, PDFDict, PDFDocument, PDFName } from 'pdf-lib'
 import { getDocument, Util } from 'pdfjs-dist/legacy/build/pdf.mjs'
 import { describe, expect, it } from 'vitest'
 import { checkStampTemplate, stampTexts, type StampOptions } from './stamp-layout'
@@ -125,5 +125,90 @@ describe('stampDocument hors de l’alphabet latin', () => {
     await stampDocument(doc, { date, text: { template: 'Ŋ 中', position: 'haut-gauche', size: 9 } }, FONTS)
     const [page] = await readTexts(await doc.save())
     expect(page.items.map((i) => i.str).join('')).toBe('Ŋ ?')
+  })
+})
+
+/** PNG de 4 × 2 pixels rouges, fait ici. */
+function tinyPng(): Uint8Array {
+  const { deflateSync, crc32 } = require('node:zlib') as typeof import('node:zlib')
+  const chunk = (type: string, data: Buffer) => {
+    const head = Buffer.alloc(8)
+    head.writeUInt32BE(data.length)
+    head.write(type, 4, 'latin1')
+    const crc = Buffer.alloc(4)
+    crc.writeUInt32BE(crc32(Buffer.concat([Buffer.from(type, 'latin1'), data])))
+    return Buffer.concat([head, data, crc])
+  }
+  const ihdr = Buffer.alloc(13)
+  ihdr.writeUInt32BE(4, 0)
+  ihdr.writeUInt32BE(2, 4)
+  ihdr.set([8, 2, 0, 0, 0], 8)
+  const row = Buffer.from([0, ...Array(4).fill([255, 0, 0]).flat()])
+  return new Uint8Array(
+    Buffer.concat([
+      Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+      chunk('IHDR', ihdr),
+      chunk('IDAT', deflateSync(Buffer.concat([row, row]))),
+      chunk('IEND', Buffer.alloc(0)),
+    ]),
+  )
+}
+
+/** Images peintes sur chaque page, avec leur rectangle à l'écran (origine en haut à gauche). */
+async function readImages(data: Uint8Array) {
+  const { OPS } = await import('pdfjs-dist/legacy/build/pdf.mjs')
+  const doc = await getDocument({ data }).promise
+  const pages = []
+  for (let p = 1; p <= doc.numPages; p++) {
+    const page = await doc.getPage(p)
+    const viewport = page.getViewport({ scale: 1 })
+    const list = await page.getOperatorList()
+    let ctm = viewport.transform
+    const stack: number[][] = []
+    const images: { x: number; y: number; width: number; height: number }[] = []
+    list.fnArray.forEach((fn, i) => {
+      if (fn === OPS.save) stack.push(ctm)
+      else if (fn === OPS.restore) ctm = stack.pop() ?? ctm
+      else if (fn === OPS.transform) ctm = Util.transform(ctm, list.argsArray[i])
+      else if (fn === OPS.paintImageXObject) {
+        // L'image occupe le carré unité : on en transforme deux coins opposés.
+        const apply = (x: number, y: number) => [ctm[0] * x + ctm[2] * y + ctm[4], ctm[1] * x + ctm[3] * y + ctm[5]]
+        const [x1, y1] = apply(0, 0)
+        const [x2, y2] = apply(1, 1)
+        images.push({ x: Math.round(Math.min(x1, x2)), y: Math.round(Math.min(y1, y2)), width: Math.round(Math.abs(x2 - x1)), height: Math.round(Math.abs(y2 - y1)) })
+      }
+    })
+    pages.push(images)
+  }
+  return pages
+}
+
+describe('tampon image', () => {
+  it('pose l’image sur la dernière page seulement, en bas à droite, à l’endroit même sur une page pivotée', async () => {
+    const doc = await PDFDocument.create()
+    doc.addPage([600, 800])
+    doc.addPage([600, 800]).setRotation(degrees(90))
+    const image = { data: tinyPng(), format: 'png' as const, pixelWidth: 4, pixelHeight: 2, position: 'bas-droite' as const, widthCm: 5, pages: 'derniere' as const }
+    await stampDocument(doc, { date, image })
+    const [first, last] = await readImages(await doc.save())
+    expect(first).toEqual([])
+    // La dernière page est vue en 800 × 600 : l'image fait 5 cm (142 pt) sur 71, à 28 pt des bords bas et droit.
+    expect(last).toEqual([{ x: 800 - 28 - 142, y: 600 - 28 - 71, width: 142, height: 71 }])
+  })
+
+  it('embarque l’image une seule fois pour toutes les pages', async () => {
+    const doc = await PDFDocument.create()
+    for (let i = 0; i < 3; i++) doc.addPage([600, 800])
+    await stampDocument(doc, { date, image: { data: tinyPng(), format: 'png', pixelWidth: 4, pixelHeight: 2, position: 'haut-gauche', widthCm: 3, pages: 'toutes' } })
+    const saved = await doc.save()
+    expect((await readImages(saved.slice())).map((p) => p.length)).toEqual([1, 1, 1])
+    // Les trois pages renvoient au même objet image.
+    const reloaded = await PDFDocument.load(saved)
+    const refs = reloaded.getPages().map((page) => {
+      const xobjects = page.node.Resources()!.lookup(PDFName.of('XObject'), PDFDict)
+      return xobjects.values().map(String)
+    })
+    expect(refs.flat()).toHaveLength(3)
+    expect(new Set(refs.flat()).size).toBe(1)
   })
 })

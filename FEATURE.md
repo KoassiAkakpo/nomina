@@ -203,7 +203,7 @@ Un onglet à part, « Convertir des images ». On ajoute des images (glisser-dé
 - ✅ **Numéroter ou tamponner les pages** : fait, dans l'outil de fusion.
 - ✅ **Tampons avec d'autres alphabets** : fait, dans l'outil de fusion (arabe, hébreu, grec, cyrillique, lettres africaines).
 - 📋 **Images vers PDF et PDF vers images** : ajouter des photos (reçus, documents pris au téléphone) dans l'outil de fusion comme des pages, et à l'inverse exporter chaque page d'un PDF en image.
-- 📋 **Tampon image** : poser un logo ou une signature scannée sur toutes les pages ou seulement sur certaines (la dernière, par exemple).
+- ✅ **Tampon image** : dans l'outil de fusion, « Ajouter une image » pose un logo ou une signature (PNG, JPG ou WebP) sur toutes les pages, la première ou la dernière, dans un coin ou au centre d'un bord, à la largeur voulue en cm. La transparence d'un PNG est gardée, la rotation d'une photo prise au téléphone aussi, et l'image n'est embarquée qu'une fois dans le PDF.
 - 📋 **Compresser un PDF** : réencoder les images qu'il contient pour alléger les pièces jointes trop lourdes.
 
 ### Autour du renommage

@@ -213,7 +213,7 @@ export function PdfMergePage() {
           </Step>
 
           <Step n={3} title="Numéros et tampons">
-            <StampFields value={stamps} onChange={setStamps} check={stampCheck} preview={stampPreview} />
+            <StampFields value={stamps} onChange={setStamps} check={stampCheck} preview={stampPreview} onImageUrl={(u) => urls.current.add(u)} />
           </Step>
 
           <Step n={4} title="Enregistrer">

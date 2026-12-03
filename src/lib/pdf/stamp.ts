@@ -21,7 +21,7 @@ import {
   type PDFPage,
 } from 'pdf-lib'
 import { fixTrueTypeSubset } from './fontkit-fix'
-import { placeText, placeWatermark, stampTexts, type PageBox, type StampOptions } from './stamp-layout'
+import { imagePageIndices, placeImage, placeText, placeWatermark, stampTexts, type PageBox, type StampOptions } from './stamp-layout'
 import { isWinAnsi, mirrored, visualRuns, type FontFile, type Weight } from './text-runs'
 
 export type { StampOptions } from './stamp-layout'
@@ -200,12 +200,15 @@ class StampWriter {
   }
 }
 
-/** Écrit les numéros, le texte et le filigrane demandés sur toutes les pages du document. */
+/** Écrit les numéros, le texte, le filigrane et l'image demandés sur les pages du document. */
 export async function stampDocument(doc: PDFDocument, options: StampOptions, fonts: StampFonts = {}): Promise<void> {
-  const { numbering, text, watermark } = options
-  if (!numbering && !text && !watermark?.text.trim()) return
+  const { numbering, text, watermark, image } = options
+  if (!numbering && !text && !watermark?.text.trim() && !image) return
   const writer = await StampWriter.create(doc, fonts)
   const pages = doc.getPages()
+  // L'image n'est embarquée qu'une fois, même si elle est sur toutes les pages.
+  const embedded = image && (image.format === 'png' ? await doc.embedPng(image.data) : await doc.embedJpg(image.data))
+  const imagePages = new Set(image ? imagePageIndices(pages.length, image.pages) : [])
   const texts = stampTexts(pages.length, options)
   const mark = watermark?.text.trim()
   // Le filigrane est le même partout : mis en forme une fois, à la taille 1, pour mesurer.
@@ -217,6 +220,12 @@ export async function stampDocument(doc: PDFDocument, options: StampOptions, fon
     if (mark) {
       const place = placeWatermark(box, markWidth)
       writer.draw(page, writer.layout(mark, 'bold', place.size), { ...place, gray: 0.55, opacity: watermark!.opacity })
+    }
+
+    // Sous les textes : un numéro de page posé au même endroit reste lisible.
+    if (image && embedded && imagePages.has(i)) {
+      const place = placeImage(box, image)
+      page.drawImage(embedded, { x: place.x, y: place.y, width: place.width, height: place.height, rotate: degrees(place.angle) })
     }
 
     for (const [stamp, value] of [

@@ -206,3 +206,45 @@ async function textsOf(data: Uint8Array) {
   }
   return pages
 }
+
+test('pose une signature sur la dernière page', async ({ page }) => {
+  await page.goto('/')
+  await page.getByRole('tab', { name: 'Fusionner et organiser' }).click()
+  await page.getByLabel('Fichiers PDF').setInputFiles([{ name: 'Contrat.pdf', mimeType: 'application/pdf', buffer: await makePdf(3, 300) }])
+  await expect(page.getByRole('list', { name: 'Pages' }).getByRole('listitem')).toHaveCount(3)
+
+  const block = page.getByRole('group', { name: 'Ajouter une image' })
+  await block.getByLabel('Ajouter une image').check()
+  await expect(block.getByRole('alert')).toHaveText(/Choisis une image/)
+  await expect(page.getByRole('button', { name: 'Télécharger le PDF' })).toBeDisabled()
+
+  // Une « signature » au fond transparent, dessinée par le navigateur.
+  const base64 = await page.evaluate(async () => {
+    const canvas = new OffscreenCanvas(300, 100)
+    const ctx = canvas.getContext('2d')!
+    ctx.strokeStyle = '#1f2a5c'
+    ctx.lineWidth = 6
+    ctx.beginPath()
+    ctx.moveTo(10, 80)
+    ctx.bezierCurveTo(80, -20, 120, 140, 290, 20)
+    ctx.stroke()
+    const bytes = new Uint8Array(await (await canvas.convertToBlob({ type: 'image/png' })).arrayBuffer())
+    return btoa(String.fromCharCode(...bytes))
+  })
+  await block.getByLabel('Image', { exact: true }).setInputFiles({ name: 'signature.png', mimeType: 'image/png', buffer: Buffer.from(base64, 'base64') })
+  await expect(block.getByText('300 × 100 px')).toBeVisible()
+  await expect(block.getByRole('img', { name: 'Aperçu de signature.png' })).toBeVisible()
+  await block.getByLabel('Sur').selectOption('La dernière page')
+  await block.getByLabel('Largeur (cm)').fill('3')
+
+  // Décocher puis recocher retrouve l'image.
+  await block.getByLabel('Ajouter une image').uncheck()
+  await block.getByLabel('Ajouter une image').check()
+  await expect(block.getByRole('img', { name: 'Aperçu de signature.png' })).toBeVisible()
+
+  const downloadPromise = page.waitForEvent('download')
+  await page.getByRole('button', { name: 'Télécharger le PDF' }).click()
+  const doc = await PDFDocument.load(await readFile(await (await downloadPromise).path()))
+  const images = doc.getPages().map((p) => (p.node.Resources()?.toString().match(/\/XObject/g) ?? []).length)
+  expect(images).toEqual([0, 0, 1])
+})

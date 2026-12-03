@@ -1,5 +1,5 @@
 import type { PageSpec } from '@/lib/pdf/assemble'
-import { checkStampTemplate, type NumberingStamp, type StampOptions, type TextStamp } from '@/lib/pdf/stamp-layout'
+import { checkStampTemplate, type ImageStamp, type NumberingStamp, type StampOptions, type TextStamp } from '@/lib/pdf/stamp-layout'
 import { sanitizeBaseName, splitExtension } from '@/lib/template'
 
 export interface SourceFile {
@@ -151,18 +151,24 @@ export interface StampSettings {
   numbering: NumberingStamp & { enabled: boolean }
   text: TextStamp & { enabled: boolean }
   watermark: { enabled: boolean; text: string; opacity: number }
+  image: Pick<ImageStamp, 'position' | 'widthCm' | 'pages'> & {
+    enabled: boolean
+    /** L'image choisie, déjà préparée (voir src/platform/stamp-image.ts). */
+    source?: Pick<ImageStamp, 'data' | 'format' | 'pixelWidth' | 'pixelHeight'> & { file?: File; url?: string }
+  }
 }
 
 export const DEFAULT_STAMPS: StampSettings = {
   numbering: { enabled: false, template: 'Page {n} sur {total}', position: 'bas-centre', size: 10, start: 1, skipFirst: false },
   text: { enabled: false, template: 'Copie du {date:JJ/MM/AAAA}', position: 'haut-droite', size: 9 },
   watermark: { enabled: false, text: 'COPIE', opacity: 0.2 },
+  image: { enabled: false, position: 'bas-droite', widthCm: 4, pages: 'toutes' },
 }
 
 export interface StampCheck {
   /** Absent si aucun tampon n'est activé. */
   options?: StampOptions
-  errors: { numbering?: string; text?: string; watermark?: string }
+  errors: { numbering?: string; text?: string; watermark?: string; image?: string }
   ok: boolean
 }
 
@@ -172,7 +178,7 @@ function checkSize(size: number): string | undefined {
 
 /** Vérifie les réglages et les traduit en options pour `assemblePdf()`. */
 export function checkStamps(settings: StampSettings, date: Date): StampCheck {
-  const { numbering, text, watermark } = settings
+  const { numbering, text, watermark, image } = settings
   const errors: StampCheck['errors'] = {}
   if (numbering.enabled) {
     errors.numbering =
@@ -182,9 +188,16 @@ export function checkStamps(settings: StampSettings, date: Date): StampCheck {
   }
   if (text.enabled) errors.text = checkStampTemplate(text.template) ?? checkSize(text.size)
   if (watermark.enabled && !watermark.text.trim()) errors.watermark = 'Le texte du filigrane est vide.'
+  if (image.enabled) {
+    errors.image = !image.source
+      ? 'Choisis une image : un logo, une signature scannée…'
+      : Number.isFinite(image.widthCm) && image.widthCm >= 0.5 && image.widthCm <= 25
+        ? undefined
+        : 'La largeur doit être comprise entre 0,5 et 25 cm.'
+  }
 
-  const ok = !errors.numbering && !errors.text && !errors.watermark
-  const any = numbering.enabled || text.enabled || watermark.enabled
+  const ok = !errors.numbering && !errors.text && !errors.watermark && !errors.image
+  const any = numbering.enabled || text.enabled || watermark.enabled || image.enabled
   const options: StampOptions | undefined =
     ok && any
       ? {
@@ -192,6 +205,19 @@ export function checkStamps(settings: StampSettings, date: Date): StampCheck {
           numbering: numbering.enabled ? numbering : undefined,
           text: text.enabled ? text : undefined,
           watermark: watermark.enabled ? { text: watermark.text, opacity: watermark.opacity } : undefined,
+          image:
+            image.enabled && image.source
+              ? {
+                  // Seulement ce qu'il faut au worker (pas le fichier ni l'aperçu que la page y garde).
+                  data: image.source.data,
+                  format: image.source.format,
+                  pixelWidth: image.source.pixelWidth,
+                  pixelHeight: image.source.pixelHeight,
+                  position: image.position,
+                  widthCm: image.widthCm,
+                  pages: image.pages,
+                }
+              : undefined,
         }
       : undefined
   return { options, errors, ok }
