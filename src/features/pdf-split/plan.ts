@@ -178,7 +178,7 @@ export function buildSplitPlan({
 
 /** Ce qui empêche de découper en mode texte. Les lignes introuvables ne bloquent pas : elles sont signalées. */
 function matchError(m: PageMatch): string | undefined {
-  if (m.noText) return 'Ce PDF ne contient pas de texte lisible (c’est peut-être un scan). Utilise la répartition à parts égales.'
+  if (m.noText) return 'Ce PDF ne contient pas de texte lisible. Si c’est un scan, fais reconnaître son texte (bouton ci-dessus), ou utilise la répartition à parts égales.'
   if (m.ambiguousPages.length > 0) {
     const list = m.ambiguousPages.map((a) => `page ${a.page} (lignes ${a.rows.join(', ')})`).join(', ')
     return `Plusieurs lignes correspondent à la même page : ${list}. Ajoute une colonne à chercher pour les distinguer.`

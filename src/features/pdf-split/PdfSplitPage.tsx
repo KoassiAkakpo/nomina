@@ -1,5 +1,5 @@
 import { proxy } from 'comlink'
-import { AlertTriangle, Download, FileSpreadsheet, FileText, Loader2 } from 'lucide-react'
+import { AlertTriangle, Download, FileSpreadsheet, FileText, Loader2, ScanText, Square } from 'lucide-react'
 import { useMemo, useRef, useState } from 'react'
 import { FileDropZone } from '@/components/FileDropZone'
 import { SheetSelect } from '@/components/SheetSelect'
@@ -16,8 +16,10 @@ import { plural } from '@/lib/format'
 import { defaultBookmarkLevel, type Bookmark, type BookmarkSplit } from '@/lib/pdf/bookmarks'
 import { describePdfError } from '@/lib/pdf/errors'
 import { formatPageList } from '@/lib/pdf/match'
+import { pagesWithoutText, withRecognizedText } from '@/lib/pdf/ocr'
 import { splitExtension } from '@/lib/template'
 import { downloadBlob } from '@/platform/download'
+import { recognizePages } from '@/platform/ocr'
 import { extractBookmarks, extractPageTexts } from '@/platform/pdfjs'
 import { pdfWorker } from '@/workers/pdf'
 import {
@@ -91,6 +93,8 @@ export function PdfSplitPage() {
   // Lectures faites par pdf.js, seulement quand le mode choisi en a besoin, et une fois par PDF.
   const texts = useJob<string[]>()
   const outline = useJob<Bookmark[]>()
+  // Reconnaissance du texte des pages scannées (OCR), seulement quand on la demande : c'est lent.
+  const ocr = useJob<Map<number, string>>()
 
   const sheet = workbook?.sheets[sheetIndex]
 
@@ -125,6 +129,7 @@ export function PdfSplitPage() {
     latest.current.pdf = null
     setPdfError(undefined)
     texts.reset()
+    ocr.reset()
     outline.reset()
     setBookmarkLevel(undefined)
     setGeneration({ status: 'idle' })
@@ -183,7 +188,16 @@ export function PdfSplitPage() {
   const folderTemplate = folderTemplateEdited ?? (source === 'excel' && sheet?.columns[0] ? `{${sheet.columns[0]}}` : '{nom}')
   const activeFolder = foldersOn ? folderTemplate : undefined
 
-  const pageTexts = texts.value
+  const extracted = texts.value
+  const recognized = ocr.value
+  const pageTexts = useMemo(() => (extracted && recognized ? withRecognizedText(extracted, recognized) : extracted), [extracted, recognized])
+  const scannedPages = useMemo(() => (extracted ? pagesWithoutText(extracted) : []), [extracted])
+
+  const recognize = () => {
+    const target = latest.current.pdf
+    if (!target || scannedPages.length === 0) return
+    ocr.start((progress, signal) => recognizePages(target.bytes, scannedPages, progress, signal))
+  }
   const plan = useMemo(() => {
     if (source === 'excel') {
       if (!sheet) return undefined
@@ -343,6 +357,15 @@ export function PdfSplitPage() {
           </Step>
 
           <Step n={3} title="Aperçu">
+            {source === 'excel' && mode === 'texte' && scannedPages.length > 0 && (
+              <OcrPanel
+                job={ocr.state}
+                pages={scannedPages}
+                allPages={scannedPages.length === extracted?.length}
+                onStart={recognize}
+                onStop={ocr.reset}
+              />
+            )}
             {plan.pagesError && (
               <Alert variant="destructive">
                 <AlertTriangle />
@@ -455,6 +478,65 @@ function BookmarkOptions({
       )}
       <p className="text-muted-foreground">Chaque signet donne un fichier, de sa page jusqu’au signet suivant.</p>
     </div>
+  )
+}
+
+function OcrPanel({
+  job,
+  pages,
+  allPages,
+  onStart,
+  onStop,
+}: {
+  job: ReturnType<typeof useJob<Map<number, string>>>['state']
+  pages: number[]
+  allPages: boolean
+  onStart: () => void
+  onStop: () => void
+}) {
+  if (job.status === 'running') {
+    return (
+      <div className="flex flex-wrap items-center gap-3 text-sm text-muted-foreground">
+        <Loader2 className="size-4 animate-spin" />
+        {job.total === 0
+          ? 'Chargement de la reconnaissance de texte…'
+          : `Reconnaissance du texte… ${job.done}/${plural(job.total, 'page')}`}
+        <Button variant="outline" size="sm" onClick={onStop}>
+          <Square /> Arrêter
+        </Button>
+      </div>
+    )
+  }
+  if (job.status === 'done') {
+    const found = [...job.value.values()].filter((t) => t.trim()).length
+    return (
+      <p className="text-sm text-muted-foreground">
+        {found === 0
+          ? 'La reconnaissance n’a trouvé aucun texte dans les pages scannées.'
+          : `Texte reconnu sur ${plural(found, 'page')} scannée${found > 1 ? 's' : ''}. Une lettre mal lue peut empêcher de trouver un nom : vérifie l’aperçu.`}
+      </p>
+    )
+  }
+  return (
+    <Alert>
+      <ScanText />
+      <AlertTitle>{allPages ? 'Ce PDF est un scan' : `${plural(pages.length, 'page')} sans texte`}</AlertTitle>
+      <AlertDescription>
+        <p>
+          {allPages
+            ? 'Ses pages sont des images : il faut d’abord reconnaître le texte qu’elles contiennent.'
+            : pages.length === 1
+              ? `La page ${pages[0]} est une image (un scan ?) ou une page blanche. Son texte peut être reconnu.`
+              : `Les pages ${formatPageList(pages)} sont des images (des scans ?) ou des pages blanches. Leur texte peut être reconnu.`}{' '}
+          Tout se passe sur cet ordinateur, compte quelques secondes par page. La première fois, le moteur de
+          reconnaissance (environ 5 Mo) est téléchargé depuis Nomina, puis gardé pour le hors ligne.
+        </p>
+        {job.status === 'error' && <p className="text-destructive">La reconnaissance a échoué : {job.message}</p>}
+        <Button size="sm" className="mt-2" onClick={onStart}>
+          <ScanText /> Reconnaître le texte ({plural(pages.length, 'page')})
+        </Button>
+      </AlertDescription>
+    </Alert>
   )
 }
 

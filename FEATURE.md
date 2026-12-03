@@ -45,7 +45,7 @@ Règles du mode texte :
 - Si plusieurs lignes sont reconnues sur une page, la correspondance la plus longue gagne (« Awa Diop » plutôt que « Diop »). À égalité, la découpe est bloquée : il faut ajouter une colonne pour distinguer.
 - Une ligne trouvée à deux endroits séparés du PDF bloque aussi la découpe.
 - Une ligne introuvable ne bloque pas : elle est signalée dans l'aperçu et aucun fichier n'est créé pour elle.
-- Un PDF sans texte (scan) est refusé dans ce mode. La reconnaissance de texte sur les scans n'est pas prévue pour l'instant.
+- **Scans** : quand des pages n'ont pas de texte (PDF scanné), Nomina propose d'en reconnaître le texte (OCR, en français), sur l'ordinateur. Seules les pages sans texte passent par l'OCR, on peut arrêter en cours de route, et le moteur (environ 5 Mo) n'est téléchargé, depuis Nomina, qu'au premier scan, puis gardé pour le hors ligne. Une lettre mal lue peut empêcher de reconnaître un nom : la ligne est alors signalée comme introuvable.
 
 Règles communes :
 
@@ -193,7 +193,7 @@ Un onglet à part, « Convertir des images ». On ajoute des images (glisser-dé
 ### Autour du PDF
 
 - ✅ **Associer automatiquement les pages au bon nom** : fait, c'est le mode « D'après le texte des pages » de la découpe.
-- 💡 **Reconnaître le texte des PDF scannés** (OCR), pour utiliser le mode texte sur des scans.
+- ✅ **Reconnaître le texte des PDF scannés** (OCR) : fait, dans le mode « D'après le texte des pages ».
 - ✅ **Découper selon les signets ou toutes les N pages** : fait, voir plus haut.
 - ✅ **Fusionner des PDF**, et réorganiser, faire pivoter ou supprimer des pages : fait, voir plus haut.
 - 💡 **Sélection de plusieurs pages** dans l'outil de fusion (Maj+clic), pour les déplacer ou les supprimer ensemble.

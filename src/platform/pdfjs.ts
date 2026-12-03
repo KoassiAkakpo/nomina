@@ -70,6 +70,33 @@ export function extractBookmarks(data: Uint8Array): Promise<Bookmark[]> {
 }
 
 /**
+ * Rend les pages demandées (numéros à partir de 1) sur un canvas dont le plus long côté fait `longSide`
+ * pixels, et les passe une par une à `onPage`. S'arrête entre deux pages si `signal` est annulé.
+ */
+export function renderPages(
+  data: Uint8Array,
+  pages: number[],
+  longSide: number,
+  onPage: (page: number, canvas: HTMLCanvasElement) => Promise<void>,
+  signal?: AbortSignal,
+): Promise<void> {
+  return withDocument(data, async (doc) => {
+    for (const p of pages) {
+      if (signal?.aborted) return
+      const page = await doc.getPage(p)
+      const base = page.getViewport({ scale: 1 })
+      const viewport = page.getViewport({ scale: longSide / Math.max(base.width, base.height) })
+      const canvas = document.createElement('canvas')
+      canvas.width = Math.ceil(viewport.width)
+      canvas.height = Math.ceil(viewport.height)
+      await page.render({ canvas, viewport }).promise
+      page.cleanup()
+      await onPage(p, canvas)
+    }
+  })
+}
+
+/**
  * Rend une miniature de chaque page (côté le plus long : `size` pixels CSS) et la passe à `onThumb`
  * sous forme d'URL blob, au fur et à mesure. L'appelant libère les URL avec `URL.revokeObjectURL`.
  * S'arrête entre deux pages si `signal` est annulé.

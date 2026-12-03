@@ -26,7 +26,7 @@ First e2e run on a new machine: `npx playwright install chromium`. To shake out 
 
 ## Stack
 
-Vite 8, React 19, TypeScript 7, Tailwind CSS 4 (via `@tailwindcss/vite`, no tailwind config file), vite-plugin-pwa (Workbox `generateSW`, `autoUpdate`), pdf-lib, pdfjs-dist (text extraction), SheetJS, fflate, Comlink, exifr, heic-to (libheif). Vitest for unit tests, Playwright for e2e, oxlint for linting.
+Vite 8, React 19, TypeScript 7, Tailwind CSS 4 (via `@tailwindcss/vite`, no tailwind config file), vite-plugin-pwa (Workbox `generateSW`, `autoUpdate`), pdf-lib, pdfjs-dist (text extraction), SheetJS, fflate, Comlink, exifr, heic-to (libheif), tesseract.js (OCR). Vitest for unit tests, Playwright for e2e, oxlint for linting.
 
 - **SheetJS is vendored** as [vendor/xlsx-0.20.3.tgz](vendor/xlsx-0.20.3.tgz). The `xlsx` package on npm is stale and npm 12 refuses remote tarball URLs, so to upgrade: download the new tgz from cdn.sheetjs.com into `vendor/` and `npm install ./vendor/xlsx-<version>.tgz`.
 - **shadcn/ui** (Radix base) lives in [src/components/ui/](src/components/ui/). Add components with `npx shadcn@latest add <component>`. After adding, check that the new files import `cn` from `@/lib/utils`: the CLI once rewrote them to import from the unrelated npm package `cn`, and that package must not come back. The `@/` alias must stay declared in the root [tsconfig.json](tsconfig.json) too, or the CLI writes files into a literal `@/` folder. Use the theme tokens (`text-muted-foreground`, `bg-primary`, `border-destructive`…) rather than raw Tailwind colors.
@@ -83,6 +83,10 @@ The tool has three sources: one file per Excel row, every N pages, or one file p
 pdf.js reads are started from event handlers (not effects, the linter forbids setState in effects) through the [useJob](src/features/pdf-split/useJob.ts) hook, which ignores results that arrive after a `reset()` (another PDF loaded). The loaded PDF, source and mode are mirrored in a `latest` ref: a click right after a load can run with the previous render's closure (no PDF yet), and the end of a load must see a mode picked meanwhile. Both races were real, caught by e2e runs under load.
 
 The page is [src/features/pdf-split/](src/features/pdf-split/), with one template per source (the suggested one applies until the user edits it). `buildSplitPlan()` adds the builtin variables `n`, `pages` and `date` to each row, unless a column already has that name (the column wins). It works without a page count, so names can be previewed before the PDF is loaded.
+
+### OCR of scanned pages
+
+In text mode, pages with no text (`pagesWithoutText()` in [src/lib/pdf/ocr.ts](src/lib/pdf/ocr.ts)) can be OCR'd on request: [src/platform/ocr.ts](src/platform/ocr.ts) `recognizePages()` renders them with pdf.js (`renderPages()`, long side 2400 px) and reads them with tesseract.js (French, LSTM only), and `withRecognizedText()` fills only the empty pages. `useJob` passes an `AbortSignal` so « Arrêter » and loading another PDF stop the run. tesseract.js fetches its worker, WASM core and language data by URL and defaults to jsDelivr: never let it. The `ocrAssets()` plugin in [vite.config.ts](vite.config.ts) serves them under `ocr/` with fixed names (dev middleware, emitted at build), `corePath` is that folder so tesseract.js picks the SIMD variant itself, and `cacheMethod: 'none'` because the service worker caches `ocr/` at runtime (`CacheFirst`, `nomina-ocr`, excluded from the precache). The e2e test draws the scans with the browser's canvas, embeds them as images with pdf-lib, and fails if any request leaves the app's origin.
 
 ### Excel ([src/lib/excel/read.ts](src/lib/excel/read.ts))
 

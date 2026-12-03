@@ -171,6 +171,68 @@ test('associe les pages d’après leur texte', async ({ page }) => {
   expect((await PDFDocument.load(files['Diop p2-3.pdf'])).getPageCount()).toBe(2)
 })
 
+/**
+ * PDF de scans : chaque texte est dessiné par le navigateur sur un canvas, puis la page ne contient
+ * que cette image, sans aucun texte. Une chaîne vide donne une page avec du vrai texte (« Sommaire »).
+ */
+async function makeScannedPdf(page: Page, scans: string[]) {
+  const images = await page.evaluate((lines) => {
+    return lines.map((line) => {
+      const canvas = document.createElement('canvas')
+      canvas.width = 1240
+      canvas.height = 1754
+      const ctx = canvas.getContext('2d')!
+      ctx.fillStyle = '#fff'
+      ctx.fillRect(0, 0, canvas.width, canvas.height)
+      ctx.fillStyle = '#000'
+      ctx.font = '56px serif'
+      ctx.fillText(line, 120, 600)
+      return canvas.toDataURL('image/png')
+    })
+  }, scans)
+  const doc = await PDFDocument.create()
+  const font = await doc.embedFont(StandardFonts.Helvetica)
+  for (const [i, dataUrl] of images.entries()) {
+    const pdfPage = doc.addPage([595, 842])
+    if (!scans[i]) {
+      pdfPage.drawText('Sommaire', { x: 50, y: 700, size: 14, font })
+      continue
+    }
+    const png = await doc.embedPng(Buffer.from(dataUrl.split(',')[1], 'base64'))
+    pdfPage.drawImage(png, { x: 0, y: 0, width: 595, height: 842 })
+  }
+  return Buffer.from(await doc.save())
+}
+
+test('reconnaît le texte des pages scannées, sans rien envoyer', async ({ page, baseURL }) => {
+  test.setTimeout(90_000)
+  const outside: string[] = []
+  page.on('request', (r) => {
+    if (!r.url().startsWith(baseURL!) && !r.url().startsWith('blob:') && !r.url().startsWith('data:')) outside.push(r.url())
+  })
+
+  await page.goto('/')
+  const pdf = await makeScannedPdf(page, ['', 'Attestation : Moussa DIOP', 'Attestation : Awa BA', 'Attestation : Fatou NDIAYE'])
+  await page.getByLabel('Fichier PDF').setInputFiles({ name: 'scans.pdf', mimeType: 'application/pdf', buffer: pdf })
+  await page.getByLabel('Fichier Excel').setInputFiles({
+    name: 'participants.xlsx',
+    mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    buffer: makeXlsx(PARTICIPANTS),
+  })
+  await page.getByLabel('D’après le texte des pages').check()
+
+  await expect(page.getByText('3 pages sans texte')).toBeVisible()
+  await expect(page.getByText('Aucune ligne de l’Excel n’a été trouvée', { exact: false })).toBeVisible()
+  await page.getByRole('button', { name: 'Reconnaître le texte (3 pages)' }).click()
+
+  await expect(page.getByText('Texte reconnu sur 3 pages scannées.', { exact: false })).toBeVisible({ timeout: 60_000 })
+  await expect(page.getByText('3 fichiers sur 3 lignes.')).toBeVisible()
+  await page.getByLabel('Modèle de nom').fill('{Nom} p{pages}')
+  const files = await unzipDownload(page, /Télécharger le ZIP \(3 fichiers\)/)
+  expect(Object.keys(files).sort()).toEqual(['Ba p3.pdf', 'Diop p2.pdf', 'Ndiaye p4.pdf'])
+  expect(outside).toEqual([])
+})
+
 test('bloque quand deux lignes correspondent à la même page', async ({ page }) => {
   await page.goto('/')
   const pdf = await makeTextPdf(['Awa Ba et Moussa Ly'])
