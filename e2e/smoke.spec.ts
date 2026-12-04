@@ -38,3 +38,20 @@ test('le thème choisi est gardé, et « Comme l’ordinateur » suit le systèm
   await page.emulateMedia({ colorScheme: 'light' })
   await expect(html).not.toHaveClass(/dark/)
 })
+
+test('le lien GitHub mène au dépôt, et l’aide explique chaque outil', async ({ page }) => {
+  await page.goto('/')
+  const github = page.getByRole('link', { name: 'Code source sur GitHub' })
+  await expect(github).toHaveAttribute('href', 'https://github.com/KoassiAkakpo/nomina')
+  await expect(github).toHaveAttribute('target', '_blank')
+
+  await page.getByRole('button', { name: 'Aide' }).click()
+  const help = page.getByRole('dialog', { name: 'Comment ça marche' })
+  await expect(help).toBeVisible()
+  for (const tool of ['Découper un PDF', 'Fusionner et organiser', 'Renommer des fichiers', 'Convertir des images']) {
+    await expect(help.getByRole('heading', { name: tool })).toBeVisible()
+  }
+  await page.keyboard.press('Escape')
+  await expect(help).toBeHidden()
+  await expect(page.getByRole('button', { name: 'Aide' })).toBeFocused()
+})

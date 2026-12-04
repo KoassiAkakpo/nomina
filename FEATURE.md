@@ -231,6 +231,7 @@ Un onglet à part, « Convertir des images ». On ajoute des images (glisser-dé
 ### Interface
 
 - ✅ **Thème clair, sombre ou système** : trois boutons en haut à droite (soleil, lune, écran). Le choix est gardé d'une visite à l'autre, « Comme l'ordinateur » (par défaut) suit le réglage du système et change avec lui. Le thème sombre est appliqué avant le premier affichage, sans éclair blanc.
+- ✅ **Lien GitHub et aide** : à côté du thème, un bouton mène au code source sur GitHub, et le point d'interrogation ouvre « Comment ça marche », qui explique en quelques lignes chaque outil et « Mes modèles ».
 
 ### Plus tard, avec un petit serveur
 

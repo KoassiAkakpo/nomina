@@ -3,6 +3,7 @@ import { BatchRenamePage } from '@/features/batch-rename/BatchRenamePage'
 import { ImageConvertPage } from '@/features/image-convert/ImageConvertPage'
 import { PdfMergePage } from '@/features/pdf-merge/PdfMergePage'
 import { PdfSplitPage } from '@/features/pdf-split/PdfSplitPage'
+import { HeaderLinks } from '@/components/HeaderLinks'
 import { ThemePicker } from '@/components/ThemePicker'
 import { cn } from '@/lib/utils'
 
@@ -27,7 +28,10 @@ export default function App() {
           <h1 className="text-2xl leading-tight font-bold tracking-tight">Nomina</h1>
           <p className="text-sm text-muted-foreground">Découpe, renomme et range tes fichiers, sans qu’ils quittent ton ordinateur.</p>
         </div>
-        <ThemePicker className="shrink-0 self-start" />
+        <div className="flex shrink-0 flex-col items-end gap-2 self-start sm:flex-row">
+          <HeaderLinks />
+          <ThemePicker />
+        </div>
       </header>
 
       {/* Onglets d'intercalaire : l'onglet actif se raccorde à la feuille en dessous. */}
