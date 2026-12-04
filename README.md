@@ -8,6 +8,8 @@ Nomina is a web app (PWA) for the file chores that pile up in an office: splitti
 
 The interface is in French.
 
+**Try it: [nomina-101.netlify.app](https://nomina-101.netlify.app)**
+
 ![Splitting a PDF into one certificate per participant, named from a spreadsheet](docs/screenshots/decouper-un-pdf.png)
 
 ## What it does
@@ -90,6 +92,10 @@ The service worker is off in development, so use `preview` to test anything rela
 | `npm run test:e2e` | End-to-end tests (Playwright, Chromium) |
 
 Before the first end-to-end run on a new machine, install the browser with `npx playwright install chromium`.
+
+## Deployment
+
+Nomina is hosted on Netlify as a static site. [netlify.toml](netlify.toml) holds the build settings and the HTTP headers: the service worker and the manifest are never cached, so a new version reaches users on their next visit, and fingerprinted files in `assets/` are cached for good.
 
 ## How it's built
 

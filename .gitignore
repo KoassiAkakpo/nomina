@@ -29,3 +29,6 @@ dist-ssr
 
 # PWA build
 dev-dist
+
+# Netlify
+.netlify

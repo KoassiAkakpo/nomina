@@ -22,6 +22,8 @@ npx vitest run -t "dédoublonne"              # tests whose name matches
 npm run test:e2e     # playwright: builds, starts preview, runs e2e/ (Chromium)
 ```
 
+Deployed on Netlify (site `nomina-101`, https://nomina-101.netlify.app). [netlify.toml](netlify.toml) sets the build, Node 26, and the headers: `sw.js`, `registerSW.js` and the manifest are `no-cache` (or an update stays stuck behind the old service worker), `assets/*` is immutable. To run the e2e suite against a deploy, use a Playwright config with that `baseURL` and no `webServer`.
+
 First e2e run on a new machine: `npx playwright install chromium`. To shake out timing bugs, run the suite several times under load: `npx playwright test --repeat-each=3`.
 
 ## Stack
