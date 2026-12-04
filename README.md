@@ -106,6 +106,8 @@ The PWA precaches everything, so bundle size matters: large libraries (pdf-lib, 
 - Run `npm run lint`, `npm test` and `npm run test:e2e` before you push.
 - When you ship a feature, update its status in [FEATURE.md](FEATURE.md).
 
-## Third-party licenses
+## License
+
+Nomina is released under the [MIT License](LICENSE).
 
 The HEIC decoder (libheif, through heic-to) is under LGPL-3.0, which the app mentions in the image tool. The bundled fonts (Atkinson Hyperlegible, Noto Sans) are under the SIL Open Font License.
