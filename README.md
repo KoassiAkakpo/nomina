@@ -8,6 +8,8 @@ Nomina is a web app (PWA) for the file chores that pile up in an office: splitti
 
 The interface is in French.
 
+![Splitting a PDF into one certificate per participant, named from a spreadsheet](docs/screenshots/decouper-un-pdf.png)
+
 ## What it does
 
 ### Split a PDF into named files
@@ -18,6 +20,8 @@ The interface is in French.
 - File names come from a template built with the spreadsheet columns, for example `{n:001} {Nom|maj} {Prénom}`.
 - Optional sorting into folders (`{Service}/{Année}`), a ZIP download and an Excel summary.
 
+The screenshot at the top of this page shows this tool.
+
 ### Rename files in bulk
 
 - Name templates with a counter, today's date, the file's date, the photo's capture date and camera model, search and replace, and filters (uppercase, no accents, no spaces…).
@@ -25,6 +29,8 @@ The interface is in French.
 - **Directly in a folder** (Chrome and Edge on desktop), with undo right away or later from the CSV log. Every other browser gets a renamed copy in a ZIP.
 - Sort files into subfolders, find duplicate files by content, and export an Excel summary.
 - Saved templates, which you can export and share with your team as a small JSON file.
+
+![Renaming photos with a name template, with a preview of every new name](docs/screenshots/renommer-des-fichiers.png)
 
 ### Merge and organize PDFs
 
@@ -34,14 +40,22 @@ The interface is in French.
 - Make the PDF lighter by recompressing its images.
 - Export the final pages as JPG or PNG images.
 
+![Merging two PDFs, with page thumbnails to reorder, rotate or delete](docs/screenshots/fusionner-et-organiser.png)
+
 ### Convert images
 
 - JPG, PNG, WebP, GIF, BMP, AVIF and HEIC (iPhone photos) to JPG, WebP or PNG, with a quality setting and an optional maximum size.
+
+![Converting photos to JPG, with thumbnails and the output size of each image](docs/screenshots/convertir-des-images.png)
 
 ### Privacy by default
 
 - Converted images lose their metadata (GPS position, camera, capture date). Generated PDFs carry no author, title, software or dates.
 - Heavy add-ons (OCR engine, HEIC decoder, extra fonts) are downloaded from Nomina itself the first time they're needed, never from a third-party CDN, then kept for offline use.
+
+The question mark in the top right corner opens a short guide to every tool. The app has a light and a dark theme, and follows your system by default.
+
+![The help dialog, in the dark theme](docs/screenshots/aide-theme-sombre.png)
 
 The full feature list, with every rule, is in [FEATURE.md](FEATURE.md) (in French).
 
