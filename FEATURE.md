@@ -219,6 +219,10 @@ Un onglet à part, « Convertir des images ». On ajoute des images (glisser-dé
 
 - ✅ **Convertir et compresser** : fait, voir « Convertir et compresser des images » plus haut.
 
+### Tableaux
+
+- 💡 **Convertir des tableaux** : un onglet qui ferait la paire avec « Convertir des images ». On ajoute des fichiers xlsx, xls, ods ou csv (plusieurs d'un coup) et on récupère du xlsx ou du csv. Options : séparateur (`;` pour Excel en français, `,` ailleurs), encodage (UTF-8 lisible par Excel, pour que les accents ne deviennent pas « Ã© »), une feuille ou toutes (un CSV par feuille, dans un ZIP). Tout reste sur l'ordinateur, contrairement aux convertisseurs en ligne. À faire si le besoin se confirme. Attention au nombre d'onglets sur mobile : peut-être regrouper les deux conversions sous un seul onglet « Convertir ».
+
 ### Confidentialité
 
 - ✅ **Effacer les métadonnées**, toujours, sans option à cocher. Photos converties : position GPS, appareil, date de prise de vue, logiciel et commentaires disparaissent, y compris quand l'original plus léger est gardé (il est nettoyé sans perte, profil de couleur conservé ; une photo à faire pivoter est réencodée pour rester debout). PDF découpés et fusionnés : ni auteur, ni titre, ni logiciel, ni dates, ni les métadonnées accrochées aux pages (XMP, données d'Illustrator ou Photoshop).
