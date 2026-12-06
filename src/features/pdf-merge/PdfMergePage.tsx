@@ -1,3 +1,4 @@
+import { withoutMetadata } from '@/lib/image/metadata'
 import { proxy } from 'comlink'
 import { ArrowLeft, ArrowLeftToLine, ArrowRight, ArrowRightToLine, Download, FileText, ImageIcon, Images, Loader2, RotateCcw, RotateCw, Trash2, Undo2, X } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from 'react'
@@ -14,7 +15,7 @@ import { isPageImageName, PAGE_IMAGE_EXTENSIONS } from '@/lib/pdf/image-page'
 import { zipFiles, type OutputFile } from '@/lib/zip'
 import { splitExtension } from '@/lib/template'
 import { cn } from '@/lib/utils'
-import { downloadBlob } from '@/platform/download'
+import { saveFile } from '@/platform/files'
 import { loadStampFonts } from '@/platform/fonts'
 import { stampFonts, stampTexts } from '@/lib/pdf/stamp-layout'
 import { renderPages, renderThumbnails } from '@/platform/pdfjs'
@@ -204,12 +205,12 @@ export function PdfMergePage() {
         async (n, canvas) => {
           const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, format.mime, 0.9))
           if (!blob) throw new Error('le navigateur n’a pas pu enregistrer l’image (page trop grande ?)')
-          images.push({ name: names[n - 1], data: new Uint8Array(await blob.arrayBuffer()) })
+          images.push({ name: names[n - 1], data: withoutMetadata(new Uint8Array(await blob.arrayBuffer()), format.mime) })
           setSaving({ status: 'running', label: 'Pages en images…', done: n, total: count })
         },
       )
-      if (images.length === 1) downloadBlob(images[0].data as Uint8Array<ArrayBuffer>, images[0].name, format.mime)
-      else downloadBlob(zipFiles(images) as Uint8Array<ArrayBuffer>, `${outputName} - pages.zip`, 'application/zip')
+      if (images.length === 1) await saveFile(images[0].data as Uint8Array<ArrayBuffer>, images[0].name, format.mime)
+      else await saveFile(zipFiles(images) as Uint8Array<ArrayBuffer>, `${outputName} - pages.zip`, 'application/zip')
       setSaving({ status: 'idle' })
     } catch (e) {
       setSaving({ status: 'error', message: describePdfError(e) })
@@ -224,7 +225,7 @@ export function PdfMergePage() {
     setSaved(undefined)
     try {
       const { pdf, compression: report } = await finalPdf(compression)
-      downloadBlob(pdf as Uint8Array<ArrayBuffer>, plan.fileName, 'application/pdf')
+      await saveFile(pdf as Uint8Array<ArrayBuffer>, plan.fileName, 'application/pdf')
       setSaving({ status: 'idle' })
       // Ce qu'on a gagné, par rapport aux fichiers ajoutés (le PDF d'origine, s'il n'y en a qu'un).
       if (report) setSaved({ size: pdf.byteLength, before: ready.reduce((n, e) => n + e.bytes.byteLength, 0), compressed: report.compressed })
@@ -427,6 +428,20 @@ function PageGrid({
   const selected = useMemo(() => new Set(pages.filter((p) => selection.has(p.id)).map((p) => p.id)), [pages, selection])
   const allDeleted = pages.every((p) => !selected.has(p.id) || p.deleted)
 
+  // Échap désélectionne, où que soit le focus. Écouté sur tout le document : Safari ne donne pas le
+  // focus à un bouton cliqué, la touche n'arriverait donc pas jusqu'à la grille.
+  const hasSelection = selected.size > 0
+  useEffect(() => {
+    if (!hasSelection) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented || (e.target instanceof Element && e.target.closest('[role="dialog"]'))) return
+      setSelection(new Set())
+      setAnchor(undefined)
+    }
+    document.addEventListener('keydown', onKey)
+    return () => document.removeEventListener('keydown', onKey)
+  }, [hasSelection])
+
   const select = (id: string, shift: boolean) => {
     setSelection(clickSelect(pages, selected, id, { shift, anchor }))
     setAnchor(id)
@@ -450,8 +465,7 @@ function PageGrid({
   }
 
   return (
-    // Échap désélectionne, que le focus soit dans la grille ou sur un bouton de la barre.
-    <div className="space-y-2" onKeyDown={(e) => e.key === 'Escape' && selected.size > 0 && clear()}>
+    <div className="space-y-2">
       <div
         role="toolbar"
         aria-label="Sélection"

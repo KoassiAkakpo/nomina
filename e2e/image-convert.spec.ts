@@ -64,7 +64,7 @@ test('convertit et réduit des images, et laisse de côté ce qui n’en est pas
   const downloadPromise = page.waitForEvent('download')
   await page.getByRole('button', { name: 'Convertir et télécharger le ZIP (2 images)' }).click()
   const download = await downloadPromise
-  expect(download.suggestedFilename()).toBe('images converties.zip')
+  expect(download.suggestedFilename().normalize('NFC')).toBe('images converties.zip')
   const files = unzipSync(new Uint8Array(await readFile(await download.path())))
   expect(Object.keys(files).sort()).toEqual(['Affiche.jpg', 'logo.jpg'])
   // Réduite à 1920 px sur le plus grand côté, la petite image n'est pas agrandie.
@@ -75,22 +75,27 @@ test('convertit et réduit des images, et laisse de côté ce qui n’en est pas
   await expect(page.getByRole('row', { name: /Affiche\.png.*1920×960/ })).toBeVisible()
 })
 
-test('une seule image se télécharge directement, et une image abîmée est signalée', async ({ page }) => {
+test('une seule image se télécharge directement, et une image abîmée est signalée', async ({ page, browserName }) => {
   await openTool(page)
   await page.getByLabel('Images', { exact: true }).setInputFiles([png('photo.png', 50, 40, [10, 120, 200, 255])])
-  await page.getByLabel('Format').selectOption('WebP')
+  // Safari (WebKit) ne sait pas écrire le WebP : l'option est grisée, on passe par le JPG.
+  const webp = browserName !== 'webkit'
+  if (webp) await page.getByLabel('Format').selectOption('WebP')
+  else await expect(page.getByRole('option', { name: 'WebP (pas dans ce navigateur)' })).toBeDisabled()
+  const output = webp ? 'photo.webp' : 'photo.jpg'
   const downloadPromise = page.waitForEvent('download')
-  await page.getByRole('button', { name: 'Convertir et télécharger photo.webp' }).click()
+  await page.getByRole('button', { name: `Convertir et télécharger ${output}` }).click()
   const download = await downloadPromise
-  expect(download.suggestedFilename()).toBe('photo.webp')
+  expect(download.suggestedFilename().normalize('NFC')).toBe(output)
   const data = await readFile(await download.path())
-  expect(data.subarray(8, 12).toString('latin1')).toBe('WEBP')
+  if (webp) expect(data.subarray(8, 12).toString('latin1')).toBe('WEBP')
+  else expect(data.readUInt16BE(0)).toBe(0xffd8)
 
   await page.getByLabel('Images', { exact: true }).setInputFiles([{ name: 'abime.jpg', mimeType: 'image/jpeg', buffer: Buffer.from('pas une image') }])
   const zipPromise = page.waitForEvent('download')
   await page.getByRole('button', { name: 'Convertir et télécharger le ZIP (2 images)' }).click()
   const zipped = unzipSync(new Uint8Array(await readFile(await (await zipPromise).path())))
-  expect(Object.keys(zipped)).toEqual(['photo.webp'])
+  expect(Object.keys(zipped)).toEqual([output])
   await expect(page.getByText('Une image n’a pas pu être convertie')).toBeVisible()
   await expect(page.getByRole('row', { name: /abime\.jpg.*Échec : image illisible ou abîmée/ })).toBeVisible()
   // Pas de miniature pour l'image abîmée.
@@ -146,9 +151,11 @@ test('efface les métadonnées des photos, même quand l’original est gardé',
   await page.getByRole('button', { name: 'Convertir et télécharger le ZIP (2 images)' }).click()
   const files = unzipSync(new Uint8Array(await readFile(await (await downloadPromise).path())))
 
-  // Gardée, mais sans son EXIF : exactement l'image d'origine.
+  // Gardée, mais sans son EXIF : exactement les pixels d'origine (tout ce qui suit le début de
+  // l'image, SOS). Le JPEG de départ peut porter ses propres en-têtes selon le navigateur (WebKit).
   await expect(page.getByRole('row', { name: /droite\.jpg.*original gardé/ })).toBeVisible()
-  expect(Buffer.from(files['droite.jpg']).equals(jpeg)).toBe(true)
+  const imageData = (data: Uint8Array) => Buffer.from(data).subarray(Buffer.from(data).indexOf(Buffer.from([0xff, 0xda])))
+  expect(imageData(files['droite.jpg']).equals(imageData(jpeg))).toBe(true)
   // À tourner : réencodée, debout, et sans EXIF non plus.
   expect(jpegSize(files['couchee.jpg'])).toEqual({ width: 60, height: 80 })
   for (const data of Object.values(files)) expect(Buffer.from(data).toString('latin1')).not.toMatch(/Exif|Cano|GPS/)

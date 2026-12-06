@@ -5,7 +5,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { cn } from '@/lib/utils'
 import { countTemplates, exportTemplates, MAX_SAVED_TEMPLATES, parseTemplateExport } from '@/lib/saved-templates'
-import { downloadBlob } from '@/platform/download'
+import { saveFile } from '@/platform/files'
 import { allSavedTemplates, importSavedTemplates, useSavedTemplates } from '@/platform/saved-templates'
 
 export interface TemplateVariable {
@@ -140,7 +140,7 @@ function ShareTemplates() {
       return
     }
     const day = new Date().toLocaleDateString('sv-SE') // AAAA-MM-JJ, à l'heure locale
-    downloadBlob(exportTemplates(lists), `nomina-modeles-${day}.json`, 'application/json')
+    void saveFile(exportTemplates(lists), `nomina-modeles-${day}.json`, 'application/json')
     setMessage({ text: `${plural(count, 'modèle')} exporté${count > 1 ? 's' : ''}, tous outils confondus.` })
   }
 

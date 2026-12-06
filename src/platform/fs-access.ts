@@ -1,5 +1,9 @@
 import { isIgnoredFile, type ExistingEntry } from '@/lib/template'
 import type { RenameTarget } from '@/lib/rename/apply'
+import type { Folder, FolderAccess } from './files'
+
+// Version navigateur de l'accès à un dossier (File System Access API). Les outils ne l'importent
+// pas : ils passent par `folderAccess` de files.ts.
 
 // Parties de la File System Access API absentes des types DOM de TypeScript (non standard, Chromium seulement).
 declare global {
@@ -12,30 +16,37 @@ declare global {
 }
 
 /** Renommage sur place possible ? (Chrome et Edge sur ordinateur) */
-export function supportsDirectoryAccess(): boolean {
+function supportsDirectoryAccess(): boolean {
   return typeof window !== 'undefined' && typeof window.showDirectoryPicker === 'function'
 }
 
-export interface DirectoryListing {
-  handle: FileSystemDirectoryHandle
-  /** Fichiers à renommer (premier niveau, sans fichiers cachés ni système). */
-  files: File[]
-  /** Tout le reste : sous-dossiers (avec leur contenu), fichiers cachés et système. */
-  existing: ExistingEntry[]
-}
-
-/** Ouvre le sélecteur de dossier. Renvoie undefined si l'utilisateur annule. */
-export async function pickDirectory(): Promise<DirectoryListing | undefined> {
-  try {
-    const handle = await window.showDirectoryPicker!({ mode: 'readwrite', id: 'renommage' })
-    return await listDirectory(handle)
-  } catch (e) {
-    if (e instanceof DOMException && e.name === 'AbortError') return undefined
-    throw e
+export function webFolderAccess(): FolderAccess | null {
+  if (!supportsDirectoryAccess()) return null
+  return {
+    async pick() {
+      try {
+        return await openFolder(await window.showDirectoryPicker!({ mode: 'readwrite', id: 'renommage' }))
+      } catch (e) {
+        if (e instanceof DOMException && e.name === 'AbortError') return undefined
+        throw e
+      }
+    },
   }
 }
 
-export async function listDirectory(handle: FileSystemDirectoryHandle): Promise<DirectoryListing> {
+async function openFolder(handle: FileSystemDirectoryHandle): Promise<Folder> {
+  const { files, existing } = await listDirectory(handle)
+  return {
+    name: handle.name,
+    files,
+    existing,
+    target: directoryTarget(handle),
+    removeEmptyFolders: (paths) => removeEmptyFolders(handle, paths),
+    reload: () => openFolder(handle),
+  }
+}
+
+async function listDirectory(handle: FileSystemDirectoryHandle): Promise<{ files: File[]; existing: ExistingEntry[] }> {
   const files: File[] = []
   const existing: ExistingEntry[] = []
   for await (const [name, entry] of handle.entries()) {
@@ -44,7 +55,7 @@ export async function listDirectory(handle: FileSystemDirectoryHandle): Promise<
     // Le contenu des sous-dossiers compte pour éviter les doublons quand on y range des fichiers.
     if (entry.kind === 'directory' && !isIgnoredFile(name)) await listNames(entry, name, existing)
   }
-  return { handle, files, existing }
+  return { files, existing }
 }
 
 /** Noms seulement (sans ouvrir les fichiers), sous-dossiers compris, sauf les dossiers cachés. */
@@ -72,7 +83,7 @@ async function resolveFolder(root: FileSystemDirectoryHandle, folders: string[],
  * Supprime les dossiers s'ils sont vides, les plus profonds d'abord (après une annulation, par exemple).
  * Un dossier qui contient encore quelque chose est laissé en place.
  */
-export async function removeEmptyFolders(root: FileSystemDirectoryHandle, folders: string[]) {
+async function removeEmptyFolders(root: FileSystemDirectoryHandle, folders: string[]) {
   for (const path of [...folders].sort((a, b) => b.split('/').length - a.split('/').length)) {
     const { folders: parents, name } = splitPath(path)
     try {
@@ -89,7 +100,7 @@ export async function removeEmptyFolders(root: FileSystemDirectoryHandle, folder
  * sinon copie le fichier sous le nouveau nom puis supprime l'ancien (plus lent, et la date de
  * modification devient celle du renommage).
  */
-export function directoryTarget(root: FileSystemDirectoryHandle): RenameTarget {
+function directoryTarget(root: FileSystemDirectoryHandle): RenameTarget {
   return {
     async rename(from, to) {
       const source = splitPath(from)

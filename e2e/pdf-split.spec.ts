@@ -101,7 +101,7 @@ test('découpe un PDF et télécharge un ZIP nommé d’après l’Excel', async
   const downloadPromise = page.waitForEvent('download')
   await page.getByRole('button', { name: /Télécharger le ZIP \(3 fichiers\)/ }).click()
   const download = await downloadPromise
-  expect(download.suggestedFilename()).toBe('attestations - découpé.zip')
+  expect(download.suggestedFilename().normalize('NFC')).toBe('attestations - découpé.zip')
 
   const files = unzipSync(new Uint8Array(await readFile(await download.path())))
   expect(Object.keys(files).sort()).toEqual(['Attestation BA Awa.pdf', 'Attestation DIOP Moussa.pdf', 'Attestation NDIAYE Fatou.pdf'])
@@ -116,7 +116,7 @@ test('télécharge le récapitulatif Excel de la découpe', async ({ page }) => 
   const downloadPromise = page.waitForEvent('download')
   await page.getByRole('button', { name: 'Récapitulatif (Excel)' }).click()
   const download = await downloadPromise
-  expect(download.suggestedFilename()).toBe('attestations - récapitulatif.xlsx')
+  expect(download.suggestedFilename().normalize('NFC')).toBe('attestations - récapitulatif.xlsx')
   const book = read(await readFile(await download.path()))
   expect(book.SheetNames).toEqual(['Récapitulatif'])
   expect(utils.sheet_to_json(book.Sheets['Récapitulatif'], { header: 1 })).toEqual([

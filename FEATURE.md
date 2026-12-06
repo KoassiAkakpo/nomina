@@ -206,7 +206,7 @@ Ce que l'application installée apporte :
 
 Étapes prévues :
 
-1. **Préparer la web app** : lancer aussi les tests e2e dans WebKit, le moteur que Tauri utilise sur macOS et Linux, et corriger ce qui diffère. Par exemple, WebKit ne sait pas encoder le WebP. Regrouper ce qui touche aux fichiers (téléchargement, accès à un dossier) derrière une interface commune, pour pouvoir brancher la version Tauri à côté de la version navigateur.
+1. ✅ **Préparer la web app** (fait) : lancer aussi les tests e2e dans WebKit, le moteur que Tauri utilise sur macOS et Linux, et corriger ce qui diffère. Par exemple, WebKit ne sait pas encoder le WebP. Regrouper ce qui touche aux fichiers (téléchargement, accès à un dossier) derrière une interface commune, pour pouvoir brancher la version Tauri à côté de la version navigateur. Fait : tous les tests passent aussi dans WebKit. Dans Safari, le WebP est grisé avec une explication au lieu d'échouer après coup, Échap désélectionne bien les pages de la fusion, et les JPEG produits n'emportent plus le petit bloc EXIF qu'y ajoute WebKit.
 2. **La fenêtre Tauri** : un dossier `src-tauri/` qui reprend la même construction Vite. Pas de service worker dans l'application installée (tout est déjà dans le programme), icônes générées depuis le logo.
 3. **Les fichiers en natif** : choix de dossier, renommage sur place, « Enregistrer sous » et glisser-déposer de dossiers, par des commandes Rust. La web app garde sa version actuelle.
 4. **Rust là où il aide** : encodage WebP sur macOS et Linux, empreintes des doublons plus rapides sur de gros dossiers. La logique de Nomina (modèles de noms, découpe, plans) reste en TypeScript, partagée avec la web app, et n'est pas réécrite.

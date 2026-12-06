@@ -125,3 +125,12 @@ export function stripImageMetadata(bytes: Uint8Array, mime: string): Uint8Array 
   if (mime === 'image/webp') return stripWebp(bytes)
   return null
 }
+
+/**
+ * Pour une image que Nomina vient d'encoder : Safari (WebKit) ajoute un bloc EXIF et un bloc
+ * Photoshop à chaque JPEG qu'il produit. Rien de personnel dedans, mais Nomina promet des fichiers
+ * sans métadonnées. Renvoie l'image telle quelle si elle ne peut pas être nettoyée.
+ */
+export function withoutMetadata(bytes: Uint8Array, mime: string): Uint8Array {
+  return stripImageMetadata(bytes, mime) ?? bytes
+}

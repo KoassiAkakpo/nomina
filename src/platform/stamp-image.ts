@@ -1,3 +1,4 @@
+import { withoutMetadata } from '@/lib/image/metadata'
 import type { ImageStamp } from '@/lib/pdf/stamp-layout'
 
 export const STAMP_IMAGE_EXTENSIONS = ['.png', '.jpg', '.jpeg', '.webp']
@@ -37,7 +38,7 @@ export async function loadStampImage(file: File): Promise<LoadedStampImage> {
   const blob = await canvas.convertToBlob(jpeg ? { type: 'image/jpeg', quality: 0.9 } : { type: 'image/png' })
   return {
     file,
-    data: new Uint8Array(await blob.arrayBuffer()),
+    data: withoutMetadata(new Uint8Array(await blob.arrayBuffer()), blob.type),
     format: jpeg ? 'jpeg' : 'png',
     pixelWidth: width,
     pixelHeight: height,

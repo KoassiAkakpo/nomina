@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { exifOrientation, stripImageMetadata } from './metadata'
+import { exifOrientation, stripImageMetadata, withoutMetadata } from './metadata'
 
 const bytes = (...parts: (number[] | string | Uint8Array)[]) => {
   const arrays = parts.map((p) => (typeof p === 'string' ? Uint8Array.from(p, (c) => c.charCodeAt(0)) : Uint8Array.from(p)))
@@ -138,5 +138,11 @@ describe('effacement des métadonnées', () => {
     expect(stripImageMetadata(jpeg().slice(0, 30), 'image/jpeg')).toBeNull()
     expect(stripImageMetadata(png().slice(0, 40), 'image/png')).toBeNull()
     expect(stripImageMetadata(jpeg(), 'image/gif')).toBeNull()
+  })
+
+  it('nettoie une image qu’on vient d’encoder, ou la rend telle quelle si elle ne se lit pas', () => {
+    expect(text(withoutMetadata(jpeg(), 'image/jpeg'))).not.toMatch(/Exif|Photoshop/)
+    const odd = bytes('pas une image')
+    expect(withoutMetadata(odd, 'image/jpeg')).toBe(odd)
   })
 })

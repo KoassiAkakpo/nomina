@@ -47,7 +47,7 @@ test('fusionne deux PDF, réorganise, fait pivoter et supprime des pages', async
   const downloadPromise = page.waitForEvent('download')
   await page.getByRole('button', { name: 'Télécharger le PDF' }).click()
   const download = await downloadPromise
-  expect(download.suggestedFilename()).toBe('Dossier complet.pdf')
+  expect(download.suggestedFilename().normalize('NFC')).toBe('Dossier complet.pdf')
   expect(await pagesOf(await readFile(await download.path()))).toEqual(['400@0', '300@90', '302@0', '401@0'])
 })
 
@@ -297,7 +297,7 @@ test('ajoute une photo comme une page A4, puis exporte les pages en images', asy
   const zipDownload = page.waitForEvent('download')
   await page.getByRole('button', { name: 'Télécharger les pages en images (ZIP)' }).click()
   const zip = await zipDownload
-  expect(zip.suggestedFilename()).toBe('Contrat - fusionné - pages.zip')
+  expect(zip.suggestedFilename().normalize('NFC')).toBe('Contrat - fusionné - pages.zip')
   const images = unzipSync(new Uint8Array(await readFile(await zip.path())))
   expect(Object.keys(images)).toEqual(['Contrat - fusionné - page 01.jpg', 'Contrat - fusionné - page 02.jpg', 'Contrat - fusionné - page 03.jpg'])
   // 300 × 200 points à 150 dpi : 625 × 417 pixels.

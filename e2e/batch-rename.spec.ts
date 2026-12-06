@@ -81,7 +81,7 @@ test('importe des fichiers et télécharge une copie renommée en ZIP', async ({
   const downloadPromise = page.waitForEvent('download')
   await page.getByRole('button', { name: 'Télécharger le ZIP (3 fichiers)' }).click()
   const download = await downloadPromise
-  expect(download.suggestedFilename()).toBe('fichiers renommés.zip')
+  expect(download.suggestedFilename().normalize('NFC')).toBe('fichiers renommés.zip')
 
   const files = unzipSync(new Uint8Array(await readFile(await download.path())))
   const contents = Object.fromEntries(Object.entries(files).map(([name, data]) => [name, new TextDecoder().decode(data)]))
@@ -99,7 +99,18 @@ test('les modèles prêts à l’emploi et les erreurs de modèle', async ({ pag
   await expect(page.getByRole('button', { name: /Télécharger le ZIP/ })).toBeDisabled()
 })
 
+test('sans accès aux dossiers (Safari, Firefox), propose le ZIP et explique pourquoi', async ({ page }) => {
+  await page.addInitScript(() => delete (window as { showDirectoryPicker?: unknown }).showDirectoryPicker)
+  await openTool(page)
+  await expect(page.getByRole('button', { name: 'Choisir un dossier' })).toHaveCount(0)
+  await expect(page.getByText('ouvre cette page dans Chrome ou Edge sur ordinateur')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Ajouter des fichiers' })).toBeVisible()
+})
+
 test.describe('renommage sur place (File System Access API)', () => {
+  // Safari n'a pas cette API (Nomina y propose le ZIP), et le stockage privé qui la simule ici ne
+  // marche pas dans le WebKit de Playwright.
+  test.skip(({ browserName }) => browserName === 'webkit', 'Chromium seulement')
   // Le sélecteur de dossier natif n'est pas pilotable : on le remplace par le stockage privé du
   // navigateur (OPFS), qui expose la même API de dossiers et de fichiers.
   test.beforeEach(async ({ page }) => {
@@ -375,7 +386,7 @@ test('télécharge le récapitulatif Excel du renommage', async ({ page }) => {
   const downloadPromise = page.waitForEvent('download')
   await page.getByRole('button', { name: 'Récapitulatif (Excel)' }).click()
   const download = await downloadPromise
-  expect(download.suggestedFilename()).toBe('récapitulatif du renommage.xlsx')
+  expect(download.suggestedFilename().normalize('NFC')).toBe('récapitulatif du renommage.xlsx')
   const book = read(await readFile(await download.path()))
   expect(utils.sheet_to_json(book.Sheets[book.SheetNames[0]], { header: 1 })).toEqual([
     ['N°', 'Nom actuel', 'Nouveau nom', 'Dossier', 'Remarques'],

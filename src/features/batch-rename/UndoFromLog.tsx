@@ -10,8 +10,7 @@ import { plural } from '@/lib/format'
 import { applyRenames, RenameError, type RenameOp } from '@/lib/rename/apply'
 import { parseRenameLog, renameLogCsv, type ParsedLog } from '@/lib/rename/log'
 import { cn } from '@/lib/utils'
-import { downloadBlob } from '@/platform/download'
-import { directoryTarget, removeEmptyFolders, type DirectoryListing } from '@/platform/fs-access'
+import { saveFile, type Folder } from '@/platform/files'
 import { buildUndoPlan, type UndoStatus } from './undo'
 
 const STATUS: Record<UndoStatus, { label: string; className?: string; variant: 'outline' | 'secondary' | 'destructive' }> = {
@@ -29,7 +28,7 @@ type Run =
   | { status: 'error'; message: string; stranded?: { original: string; current: string }[] }
 
 interface Props {
-  listing: DirectoryListing
+  listing: Folder
   /** Relit le dossier après l'annulation. */
   onChanged: () => Promise<void>
   onBusy: (busy: boolean) => void
@@ -66,10 +65,10 @@ export function UndoFromLog({ listing, onChanged, onBusy }: Props) {
     setRun({ status: 'running', done: 0, total: ops.length * 2 })
     onBusy(true)
     try {
-      const applied = await applyRenames(directoryTarget(listing.handle), ops, {
+      const applied = await applyRenames(listing.target, ops, {
         onProgress: (done, total) => setRun({ status: 'running', done, total }),
       })
-      await removeEmptyFolders(listing.handle, folders)
+      await listing.removeEmptyFolders(folders)
       setRun({ status: 'done', ops: applied })
     } catch (e) {
       setRun(
@@ -183,7 +182,7 @@ export function UndoFromLog({ listing, onChanged, onBusy }: Props) {
               variant="outline"
               size="sm"
               className="mt-2"
-              onClick={() => downloadBlob(renameLogCsv(run.ops), 'journal-annulation.csv', 'text/csv;charset=utf-8')}
+              onClick={() => void saveFile(renameLogCsv(run.ops), 'journal-annulation.csv', 'text/csv;charset=utf-8')}
             >
               <FileDown /> Télécharger le journal de l’annulation (CSV)
             </Button>

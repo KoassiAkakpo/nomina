@@ -1,5 +1,5 @@
 import { expose, transfer } from 'comlink'
-import { stripImageMetadata } from '@/lib/image/metadata'
+import { stripImageMetadata, withoutMetadata } from '@/lib/image/metadata'
 import { fitWithin } from '@/lib/image/size'
 
 export interface EncodeOptions {
@@ -60,7 +60,7 @@ const api = {
         return transfer({ data, width, height, keptOriginal: true }, [data.buffer])
       }
     }
-    const data = new Uint8Array(await out.arrayBuffer())
+    const data = new Uint8Array(withoutMetadata(new Uint8Array(await out.arrayBuffer()), options.mime))
     return transfer({ data, width, height, keptOriginal: false }, [data.buffer])
   },
 

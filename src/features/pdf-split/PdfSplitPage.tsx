@@ -18,7 +18,7 @@ import { describePdfError } from '@/lib/pdf/errors'
 import { formatPageList } from '@/lib/pdf/match'
 import { pagesWithoutText, withRecognizedText } from '@/lib/pdf/ocr'
 import { splitExtension } from '@/lib/template'
-import { downloadBlob, downloadWorkbook } from '@/platform/download'
+import { saveFile, saveWorkbook } from '@/platform/files'
 import { recognizePages } from '@/platform/ocr'
 import { extractBookmarks, extractPageTexts } from '@/platform/pdfjs'
 import { pdfWorker } from '@/workers/pdf'
@@ -214,7 +214,7 @@ export function PdfSplitPage() {
   const downloadSummary = async () => {
     if (!plan?.ready) return
     const { rows, columns } = source === 'excel' ? { rows: sheet?.rows ?? [], columns: sheet?.columns ?? [] } : { rows: fixed?.rows ?? [], columns: source === 'signets' ? ['signet'] : [] }
-    await downloadWorkbook(splitSummary(plan.items, rows, columns, source === 'excel' ? 'Ligne' : 'N°'), `${pdfName} - récapitulatif.xlsx`)
+    await saveWorkbook(splitSummary(plan.items, rows, columns, source === 'excel' ? 'Ligne' : 'N°'), `${pdfName} - récapitulatif.xlsx`)
   }
 
   const generate = async () => {
@@ -229,7 +229,7 @@ export function PdfSplitPage() {
         // Le dernier message du worker peut arriver après la fin : il ne doit pas relancer l'indicateur.
         proxy((done: number, total: number) => setGeneration((g) => (g.status === 'running' ? { status: 'running', done, total } : g))),
       )
-      downloadBlob(zip as Uint8Array<ArrayBuffer>, `${pdfName} - découpé.zip`, 'application/zip')
+      await saveFile(zip as Uint8Array<ArrayBuffer>, `${pdfName} - découpé.zip`, 'application/zip')
       setGeneration({ status: 'idle' })
     } catch (e) {
       setGeneration({ status: 'error', message: describePdfError(e) })

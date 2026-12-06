@@ -9,7 +9,8 @@ import { Label } from '@/components/ui/label'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { formatSize, plural } from '@/lib/format'
 import { zipLazy } from '@/lib/zip'
-import { downloadBlob } from '@/platform/download'
+import { saveFile } from '@/platform/files'
+import { canEncodeImage } from '@/platform/image-support'
 import { imageWorker, thumbnailWorker } from '@/workers/image'
 import {
   buildConvertPlan,
@@ -142,11 +143,11 @@ export function ImageConvertPage() {
       if (plan.items.length === 1) {
         const [item] = plan.items
         const data = await encode(item.index)
-        if (data) downloadBlob(new Blob([data as Uint8Array<ArrayBuffer>], { type: format.mime }), item.outputName, format.mime)
+        if (data) await saveFile(new Blob([data as Uint8Array<ArrayBuffer>], { type: format.mime }), item.outputName, format.mime)
       } else {
         const chunks = await zipLazy(plan.items.map((item) => ({ name: item.outputName, read: () => encode(item.index) })))
         if ([...outcomes.values()].some((o) => !('error' in o))) {
-          downloadBlob(new Blob(chunks as Uint8Array<ArrayBuffer>[]), 'images converties.zip', 'application/zip')
+          await saveFile(new Blob(chunks as Uint8Array<ArrayBuffer>[]), 'images converties.zip', 'application/zip')
         }
       }
       setRun({ status: 'done', outcomes, files: converted })
@@ -193,11 +194,14 @@ export function ImageConvertPage() {
               <div className="space-y-1.5">
                 <Label htmlFor="image-format">Format</Label>
                 <select id="image-format" value={options.format} onChange={(e) => set('format', e.target.value as OutputFormat)} className={selectClass}>
-                  {Object.entries(FORMATS).map(([value, f]) => (
-                    <option key={value} value={value}>
-                      {f.label}
-                    </option>
-                  ))}
+                  {Object.entries(FORMATS).map(([value, f]) => {
+                    const available = canEncodeImage(f.mime)
+                    return (
+                      <option key={value} value={value} disabled={!available}>
+                        {available ? f.label : `${f.label} (pas dans ce navigateur)`}
+                      </option>
+                    )
+                  })}
                 </select>
               </div>
               <div className="space-y-1.5">
@@ -228,6 +232,9 @@ export function ImageConvertPage() {
               commentaires) sont toujours effacées : pratique pour partager une photo sans dévoiler où elle a été prise. Si une image est
               déjà plus légère dans le même format et à la même taille, l’original est gardé, mais nettoyé lui aussi.
             </p>
+            {!canEncodeImage(FORMATS.webp.mime) && (
+              <p className="text-sm text-muted-foreground">Ce navigateur ne sait pas enregistrer en WebP. Pour ce format, ouvre Nomina dans Chrome, Edge ou Firefox.</p>
+            )}
           </Step>
 
           <Step n={3} title="Aperçu">

@@ -8,5 +8,9 @@ export default defineConfig({
     url: 'http://localhost:4173',
     reuseExistingServer: !process.env.CI,
   },
-  projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
+  projects: [
+    { name: 'chromium', use: { ...devices['Desktop Chrome'] } },
+    // Le moteur de Safari, et celui que Tauri utilise sur macOS et Linux.
+    { name: 'webkit', use: { ...devices['Desktop Safari'] } },
+  ],
 })

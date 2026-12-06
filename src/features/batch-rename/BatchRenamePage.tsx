@@ -34,15 +34,7 @@ import { renameLogCsv } from '@/lib/rename/log'
 import { isIgnoredFile, type ExistingEntry } from '@/lib/template'
 import { cn } from '@/lib/utils'
 import { zipLazy } from '@/lib/zip'
-import { downloadBlob, downloadWorkbook } from '@/platform/download'
-import {
-  directoryTarget,
-  listDirectory,
-  pickDirectory,
-  removeEmptyFolders,
-  supportsDirectoryAccess,
-  type DirectoryListing,
-} from '@/platform/fs-access'
+import { folderAccess, saveFile, saveWorkbook, type Folder } from '@/platform/files'
 import { BUILTIN_VARIABLES, buildRenamePlan, DEFAULT_OPTIONS, FOLDER_PRESETS, PRESETS, type RenameOptions, type SortOrder } from './plan'
 import { defaultExcelTemplate, guessKeyColumn } from './excel'
 import { renameSummary } from './summary'
@@ -50,7 +42,7 @@ import { RenameTable } from './RenameTable'
 import { DuplicatesPanel } from './DuplicatesPanel'
 import { UndoFromLog } from './UndoFromLog'
 
-type Source = { kind: 'directory'; listing: DirectoryListing } | { kind: 'files'; files: File[] }
+type Source = { kind: 'directory'; listing: Folder } | { kind: 'files'; files: File[] }
 
 type Run =
   | { status: 'idle' }
@@ -79,7 +71,7 @@ interface LoadedWorkbook {
 const LIST_LIMIT = 5
 
 export function BatchRenamePage() {
-  const canUseDirectory = supportsDirectoryAccess()
+  const canUseDirectory = folderAccess !== null
   const [source, setSource] = useState<Source | null>(null)
   const [template, setTemplate] = useState<string>(PRESETS[0].template)
   const [options, setOptions] = useState<RenameOptions>(DEFAULT_OPTIONS)
@@ -149,7 +141,7 @@ export function BatchRenamePage() {
 
   const chooseDirectory = async () => {
     try {
-      const listing = await pickDirectory()
+      const listing = await folderAccess?.pick()
       if (!listing) return
       setSource({ kind: 'directory', listing })
       void readPhotos(listing.files)
@@ -209,16 +201,16 @@ export function BatchRenamePage() {
    */
   const renameInPlace = async (batch: RenameOp[], label: string, undo: boolean, newFolders: string[]) => {
     if (source?.kind !== 'directory') return
-    const { handle } = source.listing
+    const folder = source.listing
     setRun({ status: 'running', label, done: 0, total: batch.length * 2 })
     try {
-      const applied = await applyRenames(directoryTarget(handle), batch, {
+      const applied = await applyRenames(folder.target, batch, {
         onProgress: (done, total) => setRun({ status: 'running', label, done, total }),
       })
-      if (undo) await removeEmptyFolders(handle, newFolders)
+      if (undo) await folder.removeEmptyFolders(newFolders)
       setRun({ status: 'renamed', ops: undo ? batch.map(({ from, to }) => ({ from: to, to: from })) : applied, undone: undo, newFolders })
     } catch (e) {
-      await removeEmptyFolders(handle, newFolders)
+      await folder.removeEmptyFolders(newFolders)
       setRun(
         e instanceof RenameError
           ? { status: 'error', message: e.message, stranded: e.stranded }
@@ -226,12 +218,12 @@ export function BatchRenamePage() {
       )
     }
     // Relit le dossier dans tous les cas, pour que la liste reflète l'état réel.
-    await reload(handle)
+    await reload(folder)
   }
 
-  const reload = async (handle: FileSystemDirectoryHandle) => {
+  const reload = async (folder: Folder) => {
     try {
-      const listing = await listDirectory(handle)
+      const listing = await folder.reload()
       setSource({ kind: 'directory', listing })
       void readPhotos(listing.files)
     } catch {
@@ -248,14 +240,14 @@ export function BatchRenamePage() {
         plan.items.map((item) => ({ name: item.newPath, read: async () => new Uint8Array(await files[item.index].arrayBuffer()) })),
         (done, total) => setRun({ status: 'running', label, done, total }),
       )
-      downloadBlob(new Blob(chunks as Uint8Array<ArrayBuffer>[]), 'fichiers renommés.zip', 'application/zip')
+      await saveFile(new Blob(chunks as Uint8Array<ArrayBuffer>[]), 'fichiers renommés.zip', 'application/zip')
       setRun({ status: 'idle' })
     } catch (e) {
       setRun({ status: 'error', message: `Le ZIP n’a pas pu être créé : ${(e as Error).message}` })
     }
   }
 
-  const downloadLog = (batch: RenameOp[]) => downloadBlob(renameLogCsv(batch), 'journal-renommage.csv', 'text/csv;charset=utf-8')
+  const downloadLog = (batch: RenameOp[]) => void saveFile(renameLogCsv(batch), 'journal-renommage.csv', 'text/csv;charset=utf-8')
 
   return (
     <div className="space-y-8">
@@ -306,7 +298,7 @@ export function BatchRenamePage() {
             <span>
               {source.kind === 'directory' ? (
                 <>
-                  Dossier <strong>{source.listing.handle.name}</strong> : {plural(files.length, 'fichier')}
+                  Dossier <strong>{source.listing.name}</strong> : {plural(files.length, 'fichier')}
                   {source.listing.existing.length > 0 && (
                     <span className="text-muted-foreground"> (sous-dossiers et fichiers cachés laissés de côté)</span>
                   )}
@@ -341,7 +333,7 @@ export function BatchRenamePage() {
       </Step>
 
       {source?.kind === 'directory' && panel === 'annuler' && (
-        <UndoFromLog listing={source.listing} onChanged={() => reload(source.listing.handle)} onBusy={setPanelBusy} />
+        <UndoFromLog listing={source.listing} onChanged={() => reload(source.listing)} onBusy={setPanelBusy} />
       )}
       {source && panel === 'doublons' && (
         <DuplicatesPanel
@@ -352,7 +344,7 @@ export function BatchRenamePage() {
             setSource((s) => (s?.kind === 'files' ? { kind: 'files', files: s.files.filter((_, i) => !removed.has(i)) } : s))
           }}
           onChanged={async () => {
-            if (source.kind === 'directory') await reload(source.listing.handle)
+            if (source.kind === 'directory') await reload(source.listing)
           }}
           onBusy={setPanelBusy}
         />
@@ -568,7 +560,7 @@ export function BatchRenamePage() {
               )}
               <Button
                 variant="outline"
-                onClick={() => void downloadWorkbook(renameSummary(plan.items), 'récapitulatif du renommage.xlsx')}
+                onClick={() => void saveWorkbook(renameSummary(plan.items), 'récapitulatif du renommage.xlsx')}
                 disabled={!plan.ready}
                 title="Anciens et nouveaux noms dans un fichier Excel, pour vérifier ou garder une trace"
               >

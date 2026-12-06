@@ -1,3 +1,4 @@
+import { withoutMetadata } from '@/lib/image/metadata'
 import { expose, transfer } from 'comlink'
 import { getPageCount, splitPdf, type PageRange, type ProgressCallback } from '@/lib/pdf/split'
 import { assemblePdf, type PageSpec } from '@/lib/pdf/assemble'
@@ -28,7 +29,7 @@ const canvasCodec: ImageCodec = {
     ctx.drawImage(bitmap, 0, 0, width, height)
     bitmap.close()
     const blob = await canvas.convertToBlob({ type: 'image/jpeg', quality })
-    return { data: new Uint8Array(await blob.arrayBuffer()), width, height }
+    return { data: withoutMetadata(new Uint8Array(await blob.arrayBuffer()), 'image/jpeg'), width, height }
   },
 }
 

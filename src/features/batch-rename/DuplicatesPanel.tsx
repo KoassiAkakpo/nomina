@@ -7,8 +7,7 @@ import { findDuplicates, sha256, type DuplicateSearch } from '@/lib/duplicates'
 import { formatSize, plural } from '@/lib/format'
 import { applyRenames, RenameError, type RenameOp } from '@/lib/rename/apply'
 import { renameLogCsv } from '@/lib/rename/log'
-import { downloadBlob } from '@/platform/download'
-import { directoryTarget, removeEmptyFolders, type DirectoryListing } from '@/platform/fs-access'
+import { saveFile, type Folder } from '@/platform/files'
 import { filesToSetAside, setAsidePlan } from './duplicates'
 
 type Search =
@@ -28,7 +27,7 @@ type Run =
 interface Props {
   files: File[]
   /** Mode dossier : les doublons sont déplacés dans un sous-dossier. Sinon, ils sont retirés de la liste. */
-  listing?: DirectoryListing
+  listing?: Folder
   onRemove: (indices: number[]) => void
   onChanged: () => Promise<void>
   onBusy: (busy: boolean) => void
@@ -73,13 +72,13 @@ export function DuplicatesPanel({ files, listing, onRemove, onChanged, onBusy }:
     setRun({ status: 'running', label, done: 0, total: ops.length * 2 })
     onBusy(true)
     try {
-      const applied = await applyRenames(directoryTarget(listing.handle), ops, {
+      const applied = await applyRenames(listing.target, ops, {
         onProgress: (done, total) => setRun({ status: 'running', label, done, total }),
       })
-      if (undo && newFolder) await removeEmptyFolders(listing.handle, [folder])
+      if (undo && newFolder) await listing.removeEmptyFolders([folder])
       setRun({ status: 'moved', ops: undo ? ops.map(({ from, to }) => ({ from: to, to: from })) : applied, folder, newFolder, undone: undo })
     } catch (e) {
-      if (newFolder) await removeEmptyFolders(listing.handle, [folder])
+      if (newFolder) await listing.removeEmptyFolders([folder])
       setRun(
         e instanceof RenameError
           ? { status: 'error', message: e.message, stranded: e.stranded }
@@ -215,7 +214,7 @@ export function DuplicatesPanel({ files, listing, onRemove, onChanged, onBusy }:
               <Button
                 variant="outline"
                 size="sm"
-                onClick={() => downloadBlob(renameLogCsv(run.ops), 'journal-doublons.csv', 'text/csv;charset=utf-8')}
+                onClick={() => void saveFile(renameLogCsv(run.ops), 'journal-doublons.csv', 'text/csv;charset=utf-8')}
               >
                 <FileDown /> Télécharger le journal (CSV)
               </Button>
