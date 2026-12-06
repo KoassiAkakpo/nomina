@@ -191,6 +191,27 @@ Un onglet à part, « Convertir des images ». On ajoute des images (glisser-dé
 - Une image illisible est signalée dans le tableau et laissée hors du ZIP, sans bloquer les autres. Les fichiers qui ne sont pas des images sont refusés à l'ajout.
 - Le HEIC passe par libheif (licence LGPL-3.0, mentionnée dans l'outil), car seul Safari sait le lire. Ce décodeur (environ 3 Mo) n'est téléchargé qu'au premier fichier HEIC, puis gardé pour le hors ligne.
 
+## v2 : application installable (Tauri) 📋
+
+Nomina devient aussi une application à installer sur Windows, macOS et Linux, construite avec Tauri (Rust). La web app reste en ligne et continue de marcher comme aujourd'hui : les deux partagent la même interface et la même logique (React et TypeScript), Tauri ne fait qu'envelopper l'interface dans une fenêtre et ajouter une couche Rust pour ce que le navigateur ne permet pas.
+
+Ce que l'application installée apporte :
+
+- **Renommer directement dans un dossier sur tous les systèmes**, pas seulement avec Chrome et Edge. Les fichiers sont renommés par Rust, avec le même moteur en deux temps et la même annulation.
+- **Enregistrer où on veut** : une vraie fenêtre « Enregistrer sous », et la possibilité d'écrire les PDF découpés directement dans un dossier au lieu d'un ZIP.
+- **Glisser un dossier** dans la fenêtre, avec ses sous-dossiers.
+- **Tout est inclus à l'installation** (reconnaissance de texte, décodeur HEIC, polices) : rien à télécharger au premier usage, hors ligne dès le départ.
+- **Une garantie de plus pour la confidentialité** : l'application peut interdire toute connexion réseau, sauf la vérification des mises à jour.
+- **Mises à jour** proposées dans l'application, publiées sur GitHub (pas de serveur à nous).
+
+Étapes prévues :
+
+1. **Préparer la web app** : lancer aussi les tests e2e dans WebKit, le moteur que Tauri utilise sur macOS et Linux, et corriger ce qui diffère. Par exemple, WebKit ne sait pas encoder le WebP. Regrouper ce qui touche aux fichiers (téléchargement, accès à un dossier) derrière une interface commune, pour pouvoir brancher la version Tauri à côté de la version navigateur.
+2. **La fenêtre Tauri** : un dossier `src-tauri/` qui reprend la même construction Vite. Pas de service worker dans l'application installée (tout est déjà dans le programme), icônes générées depuis le logo.
+3. **Les fichiers en natif** : choix de dossier, renommage sur place, « Enregistrer sous » et glisser-déposer de dossiers, par des commandes Rust. La web app garde sa version actuelle.
+4. **Rust là où il aide** : encodage WebP sur macOS et Linux, empreintes des doublons plus rapides sur de gros dossiers. La logique de Nomina (modèles de noms, découpe, plans) reste en TypeScript, partagée avec la web app, et n'est pas réécrite.
+5. **Distribution** : construction automatique pour les trois systèmes sur GitHub, installeurs (.msi, .dmg, .AppImage ou .deb), mises à jour, et liens de téléchargement sur le site. Pour éviter les avertissements de sécurité à l'installation, il faudra signer l'application : un compte développeur Apple (99 $ par an) pour macOS, un certificat de signature pour Windows.
+
 ## Fonctionnalités proposées
 
 ### Autour du PDF
@@ -205,6 +226,11 @@ Un onglet à part, « Convertir des images ». On ajoute des images (glisser-dé
 - ✅ **Images vers PDF et PDF vers images** : l'outil de fusion accepte des images (JPG, PNG, WebP, HEIC) à côté des PDF. Chacune devient une page A4 dans le sens de la photo (portrait ou paysage), redressée, sans ses métadonnées. À l'étape « Enregistrer », « Ou les pages en images » rend chaque page finale (pivotée, numérotée, tamponnée) en JPG ou PNG, à 150 ou 300 dpi, dans un ZIP (ou une seule image pour une page).
 - ✅ **Tampon image** : dans l'outil de fusion, « Ajouter une image » pose un logo ou une signature (PNG, JPG ou WebP) sur toutes les pages, la première ou la dernière, dans un coin ou au centre d'un bord, à la largeur voulue en cm. La transparence d'un PNG est gardée, la rotation d'une photo prise au téléphone aussi, et l'image n'est embarquée qu'une fois dans le PDF.
 - ✅ **Compresser un PDF** : dans l'outil de fusion, « Alléger le PDF » (légère, moyenne ou forte) réduit les photos et les scans en couleur ou en gris et les réenregistre en JPEG. Le texte, les dessins et la mise en page ne bougent pas, la transparence est gardée, et une image n'est remplacée que si elle y gagne au moins 10 %. Les images CMJN, 1 bit ou masquées restent telles quelles. Un message dit combien d'images ont été allégées et le gain.
+
+- 📋 **Plusieurs pages par feuille** (N-up) : dans l'outil de fusion, 2, 4, 6 ou 9 pages par feuille A4, dans l'ordre de lecture (lignes, ou colonnes au choix), avec une marge et un trait de séparation en option. L'orientation de la feuille est choisie pour que les pages soient le plus grandes possible. Le texte reste net et sélectionnable : chaque page est posée telle quelle, réduite, pas transformée en image. Les liens et les champs de formulaire des pages d'origine ne suivent pas.
+- 📋 **Changer la taille des pages** : dans l'outil de fusion, A4, A5, A3 ou Lettre US. Le contenu est agrandi ou réduit pour remplir la nouvelle taille sans être déformé, et centré si les proportions diffèrent (A4 vers Lettre). A4 et A5 ont les mêmes proportions : rien n'est perdu ni rogné. Le sens de chaque page (portrait ou paysage) est gardé. Ça partage son calcul avec « Plusieurs pages par feuille ».
+- 📋 **Aplatir un PDF** : dans l'outil de fusion, les champs de formulaire remplis et les annotations (commentaires, surlignages, tampons, signatures dessinées) deviennent une partie de la page. Personne ne peut plus les modifier, et ils s'affichent pareil dans tous les lecteurs. Une seconde option, « Aplatir en images », transforme chaque page en image, comme un scan : plus rien n'est modifiable ni copiable, mais le fichier est plus lourd et le texte n'est plus sélectionnable. À noter : aujourd'hui, la fusion recopie les pages sans le formulaire qui les accompagne, donc un formulaire fusionné peut perdre ses champs. Aplatir avant de copier règle ce cas.
+- 📋 **Convertir en niveaux de gris** : dans l'outil de fusion, pour imprimer sans encre de couleur ou envoyer une version sobre. Le texte et les dessins passent en gris sans devenir des images (ils restent nets et sélectionnables), et les photos sont réenregistrées en gris, comme dans « Alléger le PDF ». Le plus délicat : les dégradés, les couleurs d'impression spéciales et certaines images ne peuvent pas toujours être relus sans risque. Pour ceux-là, deux pistes à trancher au moment de le faire : un calque qui retire la couleur à l'affichage (fiable dans les lecteurs récents, mais la couleur reste dans le fichier), ou un rendu en image de la page concernée seulement.
 
 ### Autour du renommage
 
