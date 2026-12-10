@@ -1,20 +1,42 @@
 import type { Cell } from '@/lib/excel/read'
 import type { RenameTarget } from '@/lib/rename/apply'
 import type { ExistingEntry } from '@/lib/template'
+import { isTauri } from '@tauri-apps/api/core'
 import { downloadBlob } from './download'
 import { webFolderAccess } from './fs-access'
+import { tauriHost } from './tauri-files'
 
 // Ce que Nomina demande à son environnement pour écrire des fichiers et travailler dans un dossier.
 // Les outils passent toujours par ici, jamais par une API du navigateur directement : l'application
 // installée (Tauri, v2) fournira sa propre version de `FileHost` (fenêtre « Enregistrer sous »,
 // renommage par Rust), choisie au moment de la construction pour que la web app ne l'embarque pas.
 
+/**
+ * Un fichier qu'on peut lire : un `File` du navigateur, ou, dans l'application installée, un
+ * fichier d'un dossier ouvert, lu sur le disque à la demande (`readStart()` pour le début seulement).
+ */
+export interface ReadableFile {
+  readonly name: string
+  readonly size: number
+  /** Date de modification, en millisecondes. */
+  readonly lastModified: number
+  readonly type: string
+  arrayBuffer(): Promise<ArrayBuffer>
+  readStart?(length: number): Promise<ArrayBuffer>
+}
+
+/** Les `length` premiers octets d'un fichier (tout le fichier s'il est plus court). */
+export function readStart(file: ReadableFile, length: number): Promise<ArrayBuffer> {
+  if (file instanceof Blob) return file.slice(0, length).arrayBuffer()
+  return file.readStart ? file.readStart(length) : file.arrayBuffer()
+}
+
 /** Un dossier ouvert pour y renommer des fichiers sur place. */
 export interface Folder {
   /** Nom du dossier, pour l'afficher. */
   name: string
   /** Fichiers à renommer : le premier niveau, sans fichiers cachés ni système. */
-  files: File[]
+  files: ReadableFile[]
   /** Tout le reste (sous-dossiers et leur contenu, fichiers cachés et système), pour éviter les doublons. */
   existing: ExistingEntry[]
   /** Renomme ou déplace un fichier, chemins relatifs au dossier (« 2026/12/photo.jpg »). */
@@ -31,7 +53,7 @@ export interface FolderAccess {
 }
 
 export interface FileHost {
-  /** Enregistre un fichier produit par Nomina : un téléchargement dans le navigateur. */
+  /** Enregistre un fichier produit par Nomina : un téléchargement dans le navigateur, « Enregistrer sous » dans l'application. */
   saveFile(data: BlobPart, fileName: string, type: string): Promise<void>
   /** Renommer sur place dans un dossier, ou null quand l'environnement ne le permet pas. */
   folders: FolderAccess | null
@@ -42,11 +64,14 @@ const webHost: FileHost = {
   folders: webFolderAccess(),
 }
 
-export const fileHost: FileHost = webHost
+// Dans la construction Tauri seulement (la condition est fausse à la construction de la web app, qui
+// n'embarque donc pas tauri-files.ts). isTauri() : la même construction sert aussi aux tests e2e
+// dans un navigateur ordinaire, qui gardent alors la version web.
+export const fileHost: FileHost = import.meta.env.TAURI_ENV_PLATFORM && isTauri() ? tauriHost() : webHost
 
 export const saveFile = (data: BlobPart, fileName: string, type: string) => fileHost.saveFile(data, fileName, type)
 
-/** Renommer sur place dans un dossier, ou null si impossible (navigateur autre que Chrome et Edge sur ordinateur). */
+/** Renommer sur place dans un dossier, ou null si impossible (navigateur autre que Chrome et Edge sur ordinateur). Toujours possible dans l'application. */
 export const folderAccess = fileHost.folders
 
 export const XLSX_TYPE = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'

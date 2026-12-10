@@ -68,8 +68,9 @@ function HelpContent() {
         <p>Renomme d’un coup des dizaines ou des centaines de fichiers, des photos par exemple.</p>
         <ul className="list-disc space-y-1 pl-5">
           <li>
-            Avec Chrome ou Edge sur ordinateur, choisis un dossier : les fichiers sont renommés sur place, et tu peux annuler. Sinon, ajoute les fichiers et
-            télécharge une copie renommée en ZIP.
+            {import.meta.env.TAURI_ENV_PLATFORM
+              ? 'Choisis un dossier : les fichiers sont renommés sur place, et tu peux annuler. Tu peux aussi ajouter des fichiers et enregistrer une copie renommée en ZIP.'
+              : 'Avec Chrome ou Edge sur ordinateur, choisis un dossier : les fichiers sont renommés sur place, et tu peux annuler. Sinon, ajoute les fichiers et télécharge une copie renommée en ZIP.'}
           </li>
           <li>
             Le modèle de nom peut utiliser un numéro, la date, la date de prise de vue d’une photo, ou un fichier Excel « ancien nom, nouveau nom ».

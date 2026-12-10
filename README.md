@@ -95,7 +95,7 @@ Before the first end-to-end run on a new machine, install the browser with `npx 
 
 ## Desktop app (in progress)
 
-A desktop version built with [Tauri](https://tauri.app) lives in [src-tauri/](src-tauri/). It wraps the same interface, ships everything inside the app (OCR, HEIC decoder, fonts) and blocks every network connection. It needs [Rust](https://www.rust-lang.org/tools/install).
+A desktop version built with [Tauri](https://tauri.app) lives in [src-tauri/](src-tauri/). It wraps the same interface, ships everything inside the app (OCR, HEIC decoder, fonts) and blocks every network connection. It renames files in place on every OS (not just Chrome and Edge) and saves results through a native « Save as » dialog. It needs [Rust](https://www.rust-lang.org/tools/install).
 
 ```bash
 npm run tauri dev      # run it with hot reload

@@ -1,0 +1,108 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { applyRenames } from '@/lib/rename/apply'
+
+// Les commandes Rust (src-tauri/src/files.rs) sont simulées : on vérifie ce que l'interface leur
+// demande et ce qu'elle fait de leurs réponses. Rust a ses propres tests (cargo test).
+const calls: { cmd: string; args: unknown; options: unknown }[] = []
+let respond: (cmd: string, args: Record<string, unknown>) => unknown
+
+vi.mock('@tauri-apps/api/core', () => ({
+  isTauri: () => true,
+  invoke: async (cmd: string, args: Record<string, unknown>, options: unknown) => {
+    calls.push({ cmd, args, options })
+    return respond(cmd, args)
+  },
+}))
+
+const { tauriHost, DiskFile } = await import('./tauri-files')
+const { readStart } = await import('./files')
+
+const entry = (name: string, kind: 'file' | 'directory' = 'file', size = 10) => ({ name, kind, size, lastModified: 1_700_000_000_000 })
+
+beforeEach(() => {
+  calls.length = 0
+  respond = () => undefined
+})
+
+describe('dossier ouvert par l’application', () => {
+  it('rend undefined quand on annule la fenêtre', async () => {
+    respond = () => null
+    expect(await tauriHost().folders!.pick()).toBeUndefined()
+  })
+
+  it('liste les fichiers du premier niveau et le reste pour éviter les doublons', async () => {
+    const tree: Record<string, ReturnType<typeof entry>[]> = {
+      '': [entry('b.jpg'), entry('.DS_Store'), entry('2026', 'directory'), entry('.git', 'directory'), entry('a.jpg', 'file', 42)],
+      '2026': [entry('12', 'directory'), entry('x.jpg')],
+      '2026/12': [entry('y.jpg')],
+    }
+    respond = (cmd, args) => (cmd === 'pick_folder' ? { id: 3, name: 'Photos' } : cmd === 'list_dir' ? tree[args.path as string] : undefined)
+    const folder = (await tauriHost().folders!.pick())!
+
+    expect(folder.name).toBe('Photos')
+    expect(folder.files.map((f) => [f.name, f.size, f.lastModified])).toEqual([
+      ['b.jpg', 10, 1_700_000_000_000],
+      ['a.jpg', 42, 1_700_000_000_000],
+    ])
+    expect(folder.existing).toEqual([
+      { path: '.DS_Store', kind: 'file' },
+      { path: '2026', kind: 'directory' },
+      { path: '2026/12', kind: 'directory' },
+      { path: '2026/12/y.jpg', kind: 'file' },
+      { path: '2026/x.jpg', kind: 'file' },
+      { path: '.git', kind: 'directory' },
+    ])
+    // Le dossier caché n'est pas parcouru.
+    expect(calls.filter((c) => c.cmd === 'list_dir').map((c) => (c.args as { path: string }).path)).toEqual(['', '2026', '2026/12'])
+    expect(calls.every((c) => c.cmd === 'pick_folder' || (c.args as { root: number }).root === 3)).toBe(true)
+  })
+
+  it('lit un fichier seulement quand on le demande, en entier ou son début', async () => {
+    respond = (cmd, args) => (cmd === 'read_file' ? new Uint8Array(args.length === null ? 10 : (args.length as number)).buffer : undefined)
+    const file = new DiskFile(1, 'a.jpg', 'a.jpg', 10, 0)
+    expect(calls).toHaveLength(0)
+    expect((await file.arrayBuffer()).byteLength).toBe(10)
+    expect((await readStart(file, 4)).byteLength).toBe(4)
+    expect(calls.map((c) => c.args)).toEqual([
+      { root: 1, path: 'a.jpg', length: null },
+      { root: 1, path: 'a.jpg', length: 4 },
+    ])
+  })
+
+  it('renomme par Rust avec le moteur en deux temps, et transforme ses erreurs en Error', async () => {
+    respond = (cmd) => (cmd === 'pick_folder' ? { id: 0, name: 'D' } : cmd === 'list_dir' ? [entry('a.jpg')] : undefined)
+    const folder = (await tauriHost().folders!.pick())!
+    calls.length = 0
+
+    await applyRenames(folder.target, [{ from: 'a.jpg', to: '2026/b.jpg' }], { tempPrefix: '.t' })
+    expect(calls.map((c) => [c.cmd, (c.args as { from: string }).from, (c.args as { to: string }).to])).toEqual([
+      ['rename_file', 'a.jpg', '.t0'],
+      ['rename_file', '.t0', '2026/b.jpg'],
+    ])
+
+    respond = () => {
+      throw '« b.jpg » existe déjà dans le dossier.'
+    }
+    await expect(folder.target.rename('a.jpg', 'b.jpg')).rejects.toThrow(new Error('« b.jpg » existe déjà dans le dossier.'))
+
+    respond = () => undefined
+    await folder.removeEmptyFolders(['2026'])
+    expect(calls.at(-1)).toMatchObject({ cmd: 'remove_empty_folders', args: { root: 0, paths: ['2026'] } })
+  })
+})
+
+describe('« Enregistrer sous »', () => {
+  it('envoie le contenu brut et le nom proposé dans un en-tête', async () => {
+    await tauriHost().saveFile('abc', 'Gorée Institute / découpé.zip', 'application/zip')
+    const [call] = calls
+    expect(call.cmd).toBe('save_file')
+    expect(call.args).toEqual(new Uint8Array([97, 98, 99]))
+    expect(call.options).toEqual({ headers: { 'x-nom': 'Gor%C3%A9e%20Institute%20%2F%20d%C3%A9coup%C3%A9.zip' } })
+  })
+})
+
+describe('readStart', () => {
+  it('découpe un File du navigateur sans le lire en entier', async () => {
+    expect(new Uint8Array(await readStart(new File(['abcdef'], 'a.txt'), 3))).toEqual(new Uint8Array([97, 98, 99]))
+  })
+})

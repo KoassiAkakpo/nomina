@@ -1,3 +1,5 @@
+mod files;
+
 use std::path::{Path, PathBuf};
 
 use tauri::webview::DownloadEvent;
@@ -24,6 +26,16 @@ fn free_path(dir: &Path, name: &str) -> PathBuf {
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_dialog::init())
+        .manage(files::Granted::default())
+        .invoke_handler(tauri::generate_handler![
+            files::pick_folder,
+            files::list_dir,
+            files::read_file,
+            files::rename_file,
+            files::remove_empty_folders,
+            files::save_file,
+        ])
         .setup(|app| {
             let config = app
                 .config()
@@ -34,9 +46,8 @@ pub fn run() {
                 .clone();
             let downloads = app.path().download_dir().ok();
             WebviewWindowBuilder::from_config(app.handle(), &config)?
-                // L'interface « télécharge » ce qu'elle produit, comme dans un navigateur : on le range
-                // dans le dossier Téléchargements, sous le nom proposé. La fenêtre « Enregistrer sous »
-                // viendra avec l'accès natif aux fichiers.
+                // L'interface enregistre par `save_file` (fenêtre « Enregistrer sous »). Un téléchargement
+                // qui passerait quand même par le moteur web est rangé dans Téléchargements, sous un nom libre.
                 .on_download(move |_webview, event| {
                     if let DownloadEvent::Requested { destination, .. } = event {
                         let Some(dir) = downloads.as_deref() else {

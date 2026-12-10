@@ -34,7 +34,7 @@ import { renameLogCsv } from '@/lib/rename/log'
 import { isIgnoredFile, type ExistingEntry } from '@/lib/template'
 import { cn } from '@/lib/utils'
 import { zipLazy } from '@/lib/zip'
-import { folderAccess, saveFile, saveWorkbook, type Folder } from '@/platform/files'
+import { folderAccess, saveFile, saveWorkbook, type Folder, type ReadableFile } from '@/platform/files'
 import { BUILTIN_VARIABLES, buildRenamePlan, DEFAULT_OPTIONS, FOLDER_PRESETS, PRESETS, type RenameOptions, type SortOrder } from './plan'
 import { defaultExcelTemplate, guessKeyColumn } from './excel'
 import { renameSummary } from './summary'
@@ -51,7 +51,7 @@ type Run =
   | { status: 'error'; message: string; stranded?: { original: string; current: string }[] }
 
 // Références stables, pour ne pas recalculer l'aperçu à chaque rendu.
-const NO_FILES: File[] = []
+const NO_FILES: ReadableFile[] = []
 const NO_ENTRIES: ExistingEntry[] = []
 const NO_PHOTOS: (PhotoInfo | null | undefined)[] = []
 /** Nombre de photos lues avant de mettre à jour l'aperçu. */
@@ -81,8 +81,8 @@ export function BatchRenamePage() {
   const [panel, setPanel] = useState<'annuler' | 'doublons' | null>(null)
   const [panelBusy, setPanelBusy] = useState(false)
   // Métadonnées des photos (date de prise de vue, appareil), lues dès l'ajout des fichiers.
-  const [photoInfos, setPhotoInfos] = useState<Map<File, PhotoInfo | null>>(() => new Map())
-  const photoRequested = useRef(new WeakSet<File>())
+  const [photoInfos, setPhotoInfos] = useState<Map<ReadableFile, PhotoInfo | null>>(() => new Map())
+  const photoRequested = useRef(new WeakSet<ReadableFile>())
 
   const [naming, setNaming] = useState<Naming>('modele')
   const [workbook, setWorkbook] = useState<LoadedWorkbook | null>(null)
@@ -121,12 +121,12 @@ export function BatchRenamePage() {
   const setOption = <K extends keyof RenameOptions>(key: K, value: RenameOptions[K]) => setOptions((o) => ({ ...o, [key]: value }))
 
   /** Lit les métadonnées des nouvelles photos, une à la fois (exifr n'en lit que le début). */
-  const readPhotos = async (list: File[]) => {
+  const readPhotos = async (list: ReadableFile[]) => {
     const todo = list.filter((f) => isPhotoFile(f.name) && !photoRequested.current.has(f))
     if (todo.length === 0) return
     todo.forEach((f) => photoRequested.current.add(f))
     const { readPhotoInfo } = await import('@/platform/exif')
-    let batch = new Map<File, PhotoInfo | null>()
+    let batch = new Map<ReadableFile, PhotoInfo | null>()
     const flush = () => {
       const done = batch
       batch = new Map()
@@ -289,9 +289,7 @@ export function BatchRenamePage() {
         </div>
         {!canUseDirectory && (
           <p className="text-sm text-muted-foreground">
-            {import.meta.env.TAURI_ENV_PLATFORM
-              ? 'Le renommage directement dans un dossier arrive bientôt dans l’application. En attendant, tu récupères une copie renommée dans un ZIP.'
-              : 'Pour renommer les fichiers directement dans un dossier, ouvre cette page dans Chrome ou Edge sur ordinateur.'}
+            Pour renommer les fichiers directement dans un dossier, ouvre cette page dans Chrome ou Edge sur ordinateur.
           </p>
         )}
 

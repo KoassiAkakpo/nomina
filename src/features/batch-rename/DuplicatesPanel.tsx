@@ -7,14 +7,14 @@ import { findDuplicates, sha256, type DuplicateSearch } from '@/lib/duplicates'
 import { formatSize, plural } from '@/lib/format'
 import { applyRenames, RenameError, type RenameOp } from '@/lib/rename/apply'
 import { renameLogCsv } from '@/lib/rename/log'
-import { saveFile, type Folder } from '@/platform/files'
+import { saveFile, type Folder, type ReadableFile } from '@/platform/files'
 import { filesToSetAside, setAsidePlan } from './duplicates'
 
 type Search =
   | { status: 'idle' }
   | { status: 'running'; done: number; total: number }
   /** `files` : la liste analysée. Si elle a changé depuis, le résultat ne vaut plus. */
-  | { status: 'done'; files: File[]; result: DuplicateSearch }
+  | { status: 'done'; files: ReadableFile[]; result: DuplicateSearch }
   | { status: 'error'; message: string }
 
 type Run =
@@ -25,7 +25,7 @@ type Run =
   | { status: 'error'; message: string; stranded?: { original: string; current: string }[] }
 
 interface Props {
-  files: File[]
+  files: ReadableFile[]
   /** Mode dossier : les doublons sont déplacés dans un sous-dossier. Sinon, ils sont retirés de la liste. */
   listing?: Folder
   onRemove: (indices: number[]) => void
