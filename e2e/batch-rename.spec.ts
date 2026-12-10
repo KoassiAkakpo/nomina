@@ -103,8 +103,7 @@ test('sans accès aux dossiers (Safari, Firefox), propose le ZIP et explique pou
   await page.addInitScript(() => delete (window as { showDirectoryPicker?: unknown }).showDirectoryPicker)
   await openTool(page)
   await expect(page.getByRole('button', { name: 'Choisir un dossier' })).toHaveCount(0)
-  // Dans l'application installée (suite Tauri), le message parle de l'application.
-  await expect(page.getByText(/ouvre cette page dans Chrome ou Edge sur ordinateur|arrive bientôt dans l’application/)).toBeVisible()
+  await expect(page.getByText('ouvre cette page dans Chrome ou Edge sur ordinateur')).toBeVisible()
   await expect(page.getByRole('button', { name: 'Ajouter des fichiers' })).toBeVisible()
 })
 
