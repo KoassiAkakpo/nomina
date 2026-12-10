@@ -289,7 +289,9 @@ export function BatchRenamePage() {
         </div>
         {!canUseDirectory && (
           <p className="text-sm text-muted-foreground">
-            Pour renommer les fichiers directement dans un dossier, ouvre cette page dans Chrome ou Edge sur ordinateur.
+            {import.meta.env.TAURI_ENV_PLATFORM
+              ? 'Le renommage directement dans un dossier arrive bientôt dans l’application. En attendant, tu récupères une copie renommée dans un ZIP.'
+              : 'Pour renommer les fichiers directement dans un dossier, ouvre cette page dans Chrome ou Edge sur ordinateur.'}
           </p>
         )}
 

@@ -1,7 +1,8 @@
 /// <reference types="vitest/config" />
 import tailwindcss from '@tailwindcss/vite'
 import react from '@vitejs/plugin-react'
-import { createReadStream, readFileSync } from 'node:fs'
+import { appendFileSync, createReadStream, existsSync, mkdirSync, readFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
 import { createRequire } from 'node:module'
 import { fileURLToPath, URL } from 'node:url'
 import { defineConfig, type Plugin } from 'vite'
@@ -53,12 +54,59 @@ function lazyAssets(): Plugin {
   }
 }
 
+/**
+ * `vite preview` de la version Tauri (tests e2e) : applique la même CSP que l'application
+ * (src-tauri/tauri.conf.json, plus l'empreinte des scripts en ligne, comme le fait Tauri), et note
+ * chaque violation dans test-results/csp-violations.log, que les tests relisent à la fin.
+ */
+function tauriPreviewCsp(): Plugin {
+  const csp = () => {
+    const policy: Record<string, string> = JSON.parse(readFileSync('src-tauri/tauri.conf.json', 'utf8')).app.security.csp
+    const html = readFileSync('dist-tauri/index.html', 'utf8')
+    const hashes = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => `'sha256-${createHash('sha256').update(m[1]).digest('base64')}'`)
+    const directives = { ...policy, 'script-src': [policy['script-src'], ...hashes].join(' '), 'report-uri': '/csp-report' }
+    return Object.entries(directives).map(([k, v]) => `${k} ${v}`).join('; ')
+  }
+  return {
+    name: 'nomina-tauri-preview-csp',
+    configurePreviewServer(server) {
+      server.middlewares.use('/csp-report', (req, res) => {
+        let body = ''
+        req.on('data', (chunk) => (body += chunk))
+        req.on('end', () => {
+          mkdirSync('test-results', { recursive: true })
+          appendFileSync('test-results/csp-violations.log', body + '\n')
+          res.statusCode = 204
+          res.end()
+        })
+      })
+      server.middlewares.use((_req, res, next) => {
+        if (existsSync('dist-tauri/index.html')) res.setHeader('Content-Security-Policy', csp())
+        next()
+      })
+    },
+  }
+}
+
+// Construction pour l'application installée (Tauri) : la CLI de Tauri lance `npm run build` avec
+// TAURI_ENV_PLATFORM. Tout est déjà dans le programme, donc pas de service worker, et une sortie à part
+// (dist-tauri) pour ne jamais mélanger avec la web app publiée par Netlify.
+const tauri = Boolean(process.env.TAURI_ENV_PLATFORM)
+
 export default defineConfig({
+  // `import.meta.env.TAURI_ENV_PLATFORM` dit au code qu'il tourne dans l'application installée.
+  envPrefix: ['VITE_', 'TAURI_ENV_'],
+  // Le port attendu par `devUrl` dans src-tauri/tauri.conf.json.
+  server: { port: 5173, strictPort: true },
+  clearScreen: false,
+  build: { outDir: tauri ? 'dist-tauri' : 'dist' },
   plugins: [
     react(),
     tailwindcss(),
     lazyAssets(),
+    tauri && tauriPreviewCsp(),
     VitePWA({
+      disable: tauri,
       registerType: 'autoUpdate',
       workbox: {
         // .mjs pour le worker de pdf.js, sinon le mode « d'après le texte » ne marche pas hors ligne.

@@ -17,11 +17,19 @@ export interface Encoded {
   keptOriginal: boolean
 }
 
-/** HEIC et HEIF : libheif (~3 Mo), chargé au premier fichier de ce type seulement. */
+/**
+ * HEIC et HEIF : Safari (et donc l'application sur macOS) les lit tout seul. Ailleurs, libheif
+ * (~3 Mo), chargé au premier fichier de ce type seulement. Sa version « csp » n'exécute pas de code
+ * généré à la volée (pas d'`eval`), ce que la politique de sécurité de l'application interdit.
+ */
 async function decode(blob: Blob, heic: boolean): Promise<ImageBitmap> {
   if (heic) {
-    const { heicTo } = await import('heic-to/next')
-    return heicTo({ blob, type: 'bitmap' })
+    try {
+      return await createImageBitmap(blob)
+    } catch {
+      const { heicTo } = await import('heic-to/csp')
+      return heicTo({ blob, type: 'bitmap' })
+    }
   }
   // La rotation indiquée par l'appareil (EXIF) est appliquée par défaut.
   return createImageBitmap(blob)

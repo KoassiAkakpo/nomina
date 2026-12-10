@@ -32,3 +32,6 @@ dev-dist
 
 # Netlify
 .netlify
+
+# Tauri
+dist-tauri

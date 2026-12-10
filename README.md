@@ -93,6 +93,15 @@ The service worker is off in development, so use `preview` to test anything rela
 
 Before the first end-to-end run on a new machine, install the browser with `npx playwright install chromium`.
 
+## Desktop app (in progress)
+
+A desktop version built with [Tauri](https://tauri.app) lives in [src-tauri/](src-tauri/). It wraps the same interface, ships everything inside the app (OCR, HEIC decoder, fonts) and blocks every network connection. It needs [Rust](https://www.rust-lang.org/tools/install).
+
+```bash
+npm run tauri dev      # run it with hot reload
+npm run tauri build    # build the app and installers for your OS
+```
+
 ## Deployment
 
 Nomina is hosted on Netlify as a static site. [netlify.toml](netlify.toml) holds the build settings and the HTTP headers: the service worker and the manifest are never cached, so a new version reaches users on their next visit, and fingerprinted files in `assets/` are cached for good.
