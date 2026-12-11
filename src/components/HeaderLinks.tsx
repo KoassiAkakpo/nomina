@@ -2,6 +2,7 @@ import { CircleHelp, X } from 'lucide-react'
 import { Dialog } from 'radix-ui'
 import type { ReactNode } from 'react'
 import { cn } from '@/lib/utils'
+import { savesWithDialog, saveWord } from '@/platform/files'
 
 export const REPOSITORY_URL = 'https://github.com/KoassiAkakpo/nomina'
 
@@ -34,8 +35,10 @@ function HelpContent() {
   return (
     <div className="space-y-6">
       <p className="text-sm leading-relaxed">
-        Tout se passe dans ton navigateur : tes fichiers ne sont envoyés nulle part. Une fois l’application installée, elle marche aussi hors ligne. Chaque outil
-        avance par étapes numérotées, et un aperçu montre ce qui sera produit avant de télécharger.
+        {savesWithDialog
+          ? 'Tout se passe sur ton ordinateur : tes fichiers ne sont envoyés nulle part, et l’application marche hors ligne.'
+          : 'Tout se passe dans ton navigateur : tes fichiers ne sont envoyés nulle part. Une fois l’application installée, elle marche aussi hors ligne.'}{' '}
+        Chaque outil avance par étapes numérotées, et un aperçu montre ce qui sera produit avant de {saveWord('télécharger')}.
       </p>
 
       <Section title="Découper un PDF">
@@ -51,7 +54,7 @@ function HelpContent() {
         </ul>
         <p>
           Le nom se construit avec un modèle : clique sur une colonne pour l’insérer, par exemple <code className={code}>{'{n:001} {Nom|maj} {Prénom}'}</code>.
-          Tu télécharges un ZIP, et un récapitulatif Excel si tu veux.
+          Tu {saveWord('télécharges')} un ZIP, et un récapitulatif Excel si tu veux.
         </p>
       </Section>
 
@@ -60,7 +63,7 @@ function HelpContent() {
         <ul className="list-disc space-y-1 pl-5">
           <li>Glisse les miniatures pour changer l’ordre, fais-les pivoter ou supprime-les. Maj+clic sélectionne plusieurs pages d’un coup.</li>
           <li>Au moment d’enregistrer : numéros de page, texte, filigrane, logo ou signature, et « Alléger le PDF » pour réduire son poids.</li>
-          <li>Tu peux aussi télécharger les pages en images (JPG ou PNG).</li>
+          <li>Tu peux aussi {saveWord('télécharger')} les pages en images (JPG ou PNG).</li>
         </ul>
       </Section>
 
@@ -68,7 +71,7 @@ function HelpContent() {
         <p>Renomme d’un coup des dizaines ou des centaines de fichiers, des photos par exemple.</p>
         <ul className="list-disc space-y-1 pl-5">
           <li>
-            {import.meta.env.TAURI_ENV_PLATFORM
+            {savesWithDialog
               ? 'Choisis un dossier : les fichiers sont renommés sur place, et tu peux annuler. Tu peux aussi ajouter des fichiers et enregistrer une copie renommée en ZIP.'
               : 'Avec Chrome ou Edge sur ordinateur, choisis un dossier : les fichiers sont renommés sur place, et tu peux annuler. Sinon, ajoute les fichiers et télécharge une copie renommée en ZIP.'}
           </li>

@@ -9,7 +9,7 @@ import { Label } from '@/components/ui/label'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { formatSize, plural } from '@/lib/format'
 import { zipLazy } from '@/lib/zip'
-import { saveFile } from '@/platform/files'
+import { saveFile, saveLabel, saveWord } from '@/platform/files'
 import { canEncodeImage } from '@/platform/image-support'
 import { imageWorker, thumbnailWorker } from '@/workers/image'
 import {
@@ -307,8 +307,8 @@ export function ImageConvertPage() {
               {run.status === 'running'
                 ? `Conversion… ${run.done}/${run.total}`
                 : plan.items.length === 1
-                  ? `Convertir et télécharger ${plan.items[0].outputName}`
-                  : `Convertir et télécharger le ZIP (${plural(plan.items.length, 'image')})`}
+                  ? saveLabel(`Convertir et télécharger ${plan.items[0].outputName}`)
+                  : saveLabel(`Convertir et télécharger le ZIP (${plural(plan.items.length, 'image')})`)}
             </Button>
 
             {outcomes && failed < results.length && (
@@ -329,7 +329,7 @@ export function ImageConvertPage() {
                   {failed > 1 ? `${failed} images n’ont pas pu être converties` : 'Une image n’a pas pu être convertie'}
                 </AlertTitle>
                 <AlertDescription>
-                  {failed < results.length ? 'Elles ne sont pas dans le ZIP.' : 'Rien n’a été téléchargé.'} Le détail est dans le tableau.
+                  {failed < results.length ? 'Elles ne sont pas dans le ZIP.' : `Rien n’a été ${saveWord('téléchargé')}.`} Le détail est dans le tableau.
                 </AlertDescription>
               </Alert>
             )}

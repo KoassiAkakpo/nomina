@@ -15,7 +15,7 @@ import { isPageImageName, PAGE_IMAGE_EXTENSIONS } from '@/lib/pdf/image-page'
 import { zipFiles, type OutputFile } from '@/lib/zip'
 import { splitExtension } from '@/lib/template'
 import { cn } from '@/lib/utils'
-import { saveFile } from '@/platform/files'
+import { saveFile, saveLabel } from '@/platform/files'
 import { loadStampFonts } from '@/platform/fonts'
 import { stampFonts, stampTexts } from '@/lib/pdf/stamp-layout'
 import { renderPages, renderThumbnails } from '@/platform/pdfjs'
@@ -338,7 +338,7 @@ export function PdfMergePage() {
             )}
             <Button onClick={save} disabled={!canSave}>
               {saving.status === 'running' && !saving.label ? <Loader2 className="animate-spin" /> : <Download />}
-              {saving.status === 'running' && !saving.label ? `Assemblage… ${saving.done}/${saving.total}` : 'Télécharger le PDF'}
+              {saving.status === 'running' && !saving.label ? `Assemblage… ${saving.done}/${saving.total}` : saveLabel('Télécharger le PDF')}
             </Button>
             {saved && (
               <p role="status" className="text-sm">
@@ -388,8 +388,8 @@ export function PdfMergePage() {
                   {saving.status === 'running' && saving.label
                     ? `${saving.label} ${saving.done}/${saving.total}`
                     : plan.specs.length === 1
-                      ? 'Télécharger l’image'
-                      : `Télécharger les pages en images (ZIP)`}
+                      ? saveLabel('Télécharger l’image')
+                      : saveLabel('Télécharger les pages en images (ZIP)')}
                 </Button>
               </div>
               <p className="text-xs text-muted-foreground">Une image par page, telle qu’elle sera dans le PDF : pivotée, numérotée et tamponnée.</p>

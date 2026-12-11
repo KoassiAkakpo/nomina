@@ -106,3 +106,29 @@ describe('readStart', () => {
     expect(new Uint8Array(await readStart(new File(['abcdef'], 'a.txt'), 3))).toEqual(new Uint8Array([97, 98, 99]))
   })
 })
+
+describe('libellés des boutons qui enregistrent', () => {
+  it('« Télécharger » dans le navigateur', async () => {
+    const { saveLabel, saveWord, savesWithDialog } = await import('./files')
+    expect(savesWithDialog).toBe(false)
+    expect(saveLabel('Télécharger le ZIP (3 fichiers)')).toBe('Télécharger le ZIP (3 fichiers)')
+    expect(saveWord('téléchargé')).toBe('téléchargé')
+  })
+
+  it('« Enregistrer… » dans l’application, avec les points de suspension de la fenêtre', async () => {
+    vi.resetModules()
+    vi.stubEnv('TAURI_ENV_PLATFORM', 'darwin')
+    try {
+      const { saveLabel, saveWord, savesWithDialog } = await import('./files')
+      expect(savesWithDialog).toBe(true)
+      expect(saveLabel('Télécharger le ZIP (3 fichiers)')).toBe('Enregistrer le ZIP (3 fichiers)…')
+      expect(saveLabel('Convertir et télécharger le ZIP (2 images)')).toBe('Convertir et enregistrer le ZIP (2 images)…')
+      expect(saveLabel('Récapitulatif (Excel)')).toBe('Récapitulatif (Excel)…')
+      expect(saveWord('téléchargé')).toBe('enregistré')
+      expect(saveWord('Télécharger')).toBe('Enregistrer')
+      expect(saveWord('télécharges')).toBe('enregistres')
+    } finally {
+      vi.unstubAllEnvs()
+    }
+  })
+})

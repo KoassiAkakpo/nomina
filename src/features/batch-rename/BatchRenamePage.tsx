@@ -34,7 +34,7 @@ import { renameLogCsv } from '@/lib/rename/log'
 import { isIgnoredFile, type ExistingEntry } from '@/lib/template'
 import { cn } from '@/lib/utils'
 import { zipLazy } from '@/lib/zip'
-import { folderAccess, saveFile, saveWorkbook, type Folder, type ReadableFile } from '@/platform/files'
+import { folderAccess, saveFile, saveLabel, saveWorkbook, type Folder, type ReadableFile } from '@/platform/files'
 import { BUILTIN_VARIABLES, buildRenamePlan, DEFAULT_OPTIONS, FOLDER_PRESETS, PRESETS, type RenameOptions, type SortOrder } from './plan'
 import { defaultExcelTemplate, guessKeyColumn } from './excel'
 import { renameSummary } from './summary'
@@ -555,7 +555,7 @@ export function BatchRenamePage() {
               ) : (
                 <Button onClick={downloadZip} disabled={!plan.ready || busy}>
                   {busy ? <Loader2 className="animate-spin" /> : <Download />}
-                  {run.status === 'running' ? `${run.label} ${run.done}/${run.total}` : `Télécharger le ZIP (${plural(plan.items.length, 'fichier')})`}
+                  {run.status === 'running' ? `${run.label} ${run.done}/${run.total}` : saveLabel(`Télécharger le ZIP (${plural(plan.items.length, 'fichier')})`)}
                 </Button>
               )}
               <Button
@@ -565,7 +565,7 @@ export function BatchRenamePage() {
                 title="Anciens et nouveaux noms dans un fichier Excel, pour vérifier ou garder une trace"
               >
                 <SheetIcon />
-                Récapitulatif (Excel)
+                {saveLabel('Récapitulatif (Excel)')}
               </Button>
             </div>
 
@@ -593,7 +593,7 @@ export function BatchRenamePage() {
                 </Button>
               )}
               <Button variant="outline" size="sm" onClick={() => downloadLog(run.ops)}>
-                <FileDown /> Télécharger le journal (CSV)
+                <FileDown /> {saveLabel('Télécharger le journal (CSV)')}
               </Button>
             </div>
           </AlertDescription>

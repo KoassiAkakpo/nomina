@@ -5,7 +5,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { cn } from '@/lib/utils'
 import { countTemplates, exportTemplates, MAX_SAVED_TEMPLATES, parseTemplateExport } from '@/lib/saved-templates'
-import { saveFile } from '@/platform/files'
+import { saveFile, saveLabel } from '@/platform/files'
 import { allSavedTemplates, importSavedTemplates, useSavedTemplates } from '@/platform/saved-templates'
 
 export interface TemplateVariable {
@@ -161,7 +161,7 @@ function ShareTemplates() {
       <span className="ml-auto flex gap-1">
         <Button type="button" variant="ghost" size="sm" onClick={exportAll} title="Enregistre dans un fichier les modèles de tous les outils, pour les passer à un collègue">
           <FileDown />
-          Exporter mes modèles
+          {saveLabel('Exporter mes modèles')}
         </Button>
         <Button type="button" variant="ghost" size="sm" onClick={() => fileRef.current?.click()} title="Ajoute les modèles d’un fichier exporté depuis Nomina">
           <FileUp />

@@ -10,7 +10,7 @@ import { plural } from '@/lib/format'
 import { applyRenames, RenameError, type RenameOp } from '@/lib/rename/apply'
 import { parseRenameLog, renameLogCsv, type ParsedLog } from '@/lib/rename/log'
 import { cn } from '@/lib/utils'
-import { saveFile, type Folder } from '@/platform/files'
+import { saveFile, saveLabel, saveWord, type Folder } from '@/platform/files'
 import { buildUndoPlan, type UndoStatus } from './undo'
 
 const STATUS: Record<UndoStatus, { label: string; className?: string; variant: 'outline' | 'secondary' | 'destructive' }> = {
@@ -88,7 +88,7 @@ export function UndoFromLog({ listing, onChanged, onBusy }: Props) {
   return (
     <Step n={2} title="Annuler un renommage précédent">
       <p className="text-sm text-muted-foreground">
-        Ajoute le journal CSV téléchargé après le renommage. Chaque fichier encore présent dans ce dossier sous son nouveau nom reprend
+        Ajoute le journal CSV {saveWord('téléchargé')} après le renommage. Chaque fichier encore présent dans ce dossier sous son nouveau nom reprend
         son ancien nom, et les dossiers vidés sont supprimés.
       </p>
       <div className="max-w-md">
@@ -184,7 +184,7 @@ export function UndoFromLog({ listing, onChanged, onBusy }: Props) {
               className="mt-2"
               onClick={() => void saveFile(renameLogCsv(run.ops), 'journal-annulation.csv', 'text/csv;charset=utf-8')}
             >
-              <FileDown /> Télécharger le journal de l’annulation (CSV)
+              <FileDown /> {saveLabel('Télécharger le journal de l’annulation (CSV)')}
             </Button>
           </AlertDescription>
         </Alert>

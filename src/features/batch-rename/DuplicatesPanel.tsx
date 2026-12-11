@@ -7,7 +7,7 @@ import { findDuplicates, sha256, type DuplicateSearch } from '@/lib/duplicates'
 import { formatSize, plural } from '@/lib/format'
 import { applyRenames, RenameError, type RenameOp } from '@/lib/rename/apply'
 import { renameLogCsv } from '@/lib/rename/log'
-import { saveFile, type Folder, type ReadableFile } from '@/platform/files'
+import { saveFile, saveLabel, type Folder, type ReadableFile } from '@/platform/files'
 import { filesToSetAside, setAsidePlan } from './duplicates'
 
 type Search =
@@ -216,7 +216,7 @@ export function DuplicatesPanel({ files, listing, onRemove, onChanged, onBusy }:
                 size="sm"
                 onClick={() => void saveFile(renameLogCsv(run.ops), 'journal-doublons.csv', 'text/csv;charset=utf-8')}
               >
-                <FileDown /> Télécharger le journal (CSV)
+                <FileDown /> {saveLabel('Télécharger le journal (CSV)')}
               </Button>
             </div>
           </AlertDescription>

@@ -18,7 +18,7 @@ import { describePdfError } from '@/lib/pdf/errors'
 import { formatPageList } from '@/lib/pdf/match'
 import { pagesWithoutText, withRecognizedText } from '@/lib/pdf/ocr'
 import { splitExtension } from '@/lib/template'
-import { saveFile, saveWorkbook } from '@/platform/files'
+import { saveFile, saveLabel, saveWorkbook } from '@/platform/files'
 import { recognizePages } from '@/platform/ocr'
 import { extractBookmarks, extractPageTexts } from '@/platform/pdfjs'
 import { pdfWorker } from '@/workers/pdf'
@@ -421,11 +421,11 @@ export function PdfSplitPage() {
                 {generation.status === 'running' ? <Loader2 className="animate-spin" /> : <Download />}
                 {generation.status === 'running'
                   ? `Découpe en cours… ${generation.done}/${generation.total}`
-                  : `Télécharger le ZIP (${plural(plan.ready ? plan.fileCount : plan.items.length, 'fichier')})`}
+                  : saveLabel(`Télécharger le ZIP (${plural(plan.ready ? plan.fileCount : plan.items.length, 'fichier')})`)}
               </Button>
               <Button variant="outline" onClick={() => void downloadSummary()} disabled={!plan.ready} title="La liste des fichiers produits, avec leurs pages et les colonnes de l’Excel, pour vérifier ou garder une trace">
                 <SheetIcon />
-                Récapitulatif (Excel)
+                {saveLabel('Récapitulatif (Excel)')}
               </Button>
               {!pdf && <span className="text-sm text-muted-foreground">Ajoute le PDF pour lancer la découpe.</span>}
             </div>

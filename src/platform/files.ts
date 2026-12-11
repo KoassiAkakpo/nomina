@@ -69,6 +69,27 @@ const webHost: FileHost = {
 // dans un navigateur ordinaire, qui gardent alors la version web.
 export const fileHost: FileHost = import.meta.env.TAURI_ENV_PLATFORM && isTauri() ? tauriHost() : webHost
 
+/**
+ * true dans l'application installée : on enregistre par une fenêtre « Enregistrer sous » au lieu de
+ * télécharger. (Faux dans les tests e2e de la construction Tauri, qui gardent la version web.)
+ */
+export const savesWithDialog = fileHost !== webHost
+
+/** Le verbe « télécharger » d'un libellé, ou « enregistrer » dans l'application (même accord, même majuscule). */
+export function saveWord(word: 'Télécharger' | 'télécharger' | 'téléchargé' | 'télécharges' | 'télécharge'): string {
+  if (!savesWithDialog) return word
+  return word.replace('Télécharg', 'Enregistr').replace('télécharg', 'enregistr')
+}
+
+/**
+ * Libellé d'un bouton qui enregistre : écrit avec « Télécharger » (« Télécharger le ZIP »), il
+ * devient « Enregistrer le ZIP… » dans l'application, les points de suspension annonçant la fenêtre.
+ */
+export function saveLabel(label: string): string {
+  if (!savesWithDialog) return label
+  return `${label.replace(/^Télécharger/, 'Enregistrer').replace(/ et télécharger /, ' et enregistrer ')}…`
+}
+
 export const saveFile = (data: BlobPart, fileName: string, type: string) => fileHost.saveFile(data, fileName, type)
 
 /** Renommer sur place dans un dossier, ou null si impossible (navigateur autre que Chrome et Edge sur ordinateur). Toujours possible dans l'application. */

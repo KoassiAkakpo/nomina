@@ -35,7 +35,7 @@ export function parseRenameLog(text: string): ParsedLog {
     else ops.push({ from, to, line })
   })
   if (ops.length === 0) {
-    throw new Error('Ce fichier ne contient aucune ligne « ancien nom ; nouveau nom ». Choisis le journal téléchargé après le renommage.')
+    throw new Error('Ce fichier ne contient aucune ligne « ancien nom ; nouveau nom ». Choisis le journal CSV enregistré après le renommage.')
   }
   return { ops, invalidLines }
 }
