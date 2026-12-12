@@ -8,7 +8,7 @@ Nomina is a web app (PWA) for the file chores that pile up in an office: splitti
 
 The interface is in French.
 
-**Try it: [nomina-101.netlify.app](https://nomina-101.netlify.app)**
+**Try it: [nomina-101.netlify.app](https://nomina-101.netlify.app)**, or **[download the desktop app](https://github.com/KoassiAkakpo/nomina/releases/latest)** for macOS, Windows and Linux.
 
 ![Splitting a PDF into one certificate per participant, named from a spreadsheet](docs/screenshots/decouper-un-pdf.png)
 

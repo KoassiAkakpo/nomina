@@ -1,10 +1,14 @@
-import { CircleHelp, X } from 'lucide-react'
+import { CircleHelp, Download, X } from 'lucide-react'
 import { Dialog } from 'radix-ui'
 import type { ReactNode } from 'react'
 import { cn } from '@/lib/utils'
 import { savesWithDialog, saveWord } from '@/platform/files'
 
 export const REPOSITORY_URL = 'https://github.com/KoassiAkakpo/nomina'
+/** La dernière version de l'application pour ordinateur, avec ses installeurs. */
+export const DOWNLOAD_URL = `${REPOSITORY_URL}/releases/latest`
+/** Dans l'application installée, inutile de proposer de la télécharger. */
+const inApp = Boolean(import.meta.env.TAURI_ENV_PLATFORM)
 
 const iconButton = cn(
   'flex size-8 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground',
@@ -89,6 +93,18 @@ function HelpContent() {
         </p>
       </Section>
 
+      {!inApp && (
+        <Section title="L’application pour ordinateur">
+          <p>
+            Nomina existe aussi en application à installer, pour macOS, Windows et Linux. Elle renomme directement dans un dossier sur tous les
+            systèmes, enregistre là où tu veux, et marche sans connexion dès l’installation.{' '}
+            <a href={DOWNLOAD_URL} target="_blank" rel="noreferrer" className="font-medium text-primary underline underline-offset-2">
+              Télécharger l’application
+            </a>
+          </p>
+        </Section>
+      )}
+
       <Section title="Mes modèles">
         <p>
           Sous chaque champ de modèle, « Enregistrer ce modèle » le garde pour la prochaine fois. « Exporter mes modèles » crée un petit fichier à partager
@@ -107,6 +123,12 @@ export function HeaderLinks({ className }: { className?: string }) {
         <GithubMark className="size-4" />
         <span className="sr-only">Code source sur GitHub</span>
       </a>
+      {!inApp && (
+        <a href={DOWNLOAD_URL} target="_blank" rel="noreferrer" title="Télécharger l’application pour ordinateur" className={iconButton}>
+          <Download className="size-4" aria-hidden />
+          <span className="sr-only">Télécharger l’application pour ordinateur</span>
+        </a>
+      )}
       <Dialog.Root>
         <Dialog.Trigger title="Aide" className={iconButton}>
           <CircleHelp className="size-4" aria-hidden />

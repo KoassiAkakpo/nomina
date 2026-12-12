@@ -26,9 +26,9 @@ jobs:
             args: ''
     runs-on: ${{ matrix.platform }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
           node-version: 26
           cache: npm
@@ -87,7 +87,7 @@ jobs:
 
             - **macOS** (Mac Intel et Apple) : `Nomina_…_universal.dmg`, puis glisser Nomina dans Applications.
             - **Windows** : `Nomina_…_x64-setup.exe` (ou le `.msi`).
-            - **Linux** : `.AppImage` (rien à installer), ou `.deb` pour Debian et Ubuntu.
+            - **Linux** : `.AppImage` (rien à installer), `.deb` pour Debian et Ubuntu, ou `.rpm` pour Fedora.
 
             Tes fichiers ne quittent jamais ton ordinateur : l'application ne se connecte qu'à GitHub, pour savoir s'il existe une nouvelle version.
 
