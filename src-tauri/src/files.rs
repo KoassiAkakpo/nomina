@@ -199,6 +199,39 @@ pub async fn read_file(
     Ok(Response::new(bytes))
 }
 
+/// Empreinte SHA-256 du contenu, en hexadécimal (comme `sha256()` côté interface), lue par blocs.
+pub fn sha256(path: &Path) -> Result<String, String> {
+    use sha2::{Digest, Sha256};
+    let mut file = fs::File::open(path).map_err(|e| describe(&e))?;
+    let mut hasher = Sha256::new();
+    let mut buffer = vec![0; 1 << 20];
+    loop {
+        let n = file.read(&mut buffer).map_err(|e| describe(&e))?;
+        if n == 0 {
+            break;
+        }
+        hasher.update(&buffer[..n]);
+    }
+    Ok(hasher
+        .finalize()
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect())
+}
+
+/// Pour la recherche de doublons : le fichier n'a pas à traverser l'interface.
+#[tauri::command]
+pub async fn hash_file(
+    granted: State<'_, Granted>,
+    root: usize,
+    path: String,
+) -> Result<String, String> {
+    let file = resolve(&granted.root(root)?, &path)?;
+    tauri::async_runtime::spawn_blocking(move || sha256(&file))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
 #[tauri::command]
 pub async fn rename_file(
     granted: State<'_, Granted>,
@@ -388,6 +421,26 @@ mod tests {
         assert!(!dir.0.join("2026").exists());
         assert!(dir.0.join("garde/x.txt").exists());
         assert!(dir.0.exists());
+    }
+
+    #[test]
+    fn empreinte_comme_l_interface() {
+        let dir = TempDir::new("empreinte");
+        fs::write(dir.0.join("a.txt"), b"abc").unwrap();
+        // SHA-256 de « abc », la valeur de référence de la norme.
+        assert_eq!(
+            sha256(&dir.0.join("a.txt")).unwrap(),
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        );
+        let big: Vec<u8> = (0..3_000_000u32).map(|i| i as u8).collect();
+        fs::write(dir.0.join("gros.bin"), &big).unwrap();
+        assert_eq!(sha256(&dir.0.join("gros.bin")).unwrap(), {
+            use sha2::{Digest, Sha256};
+            Sha256::digest(&big)
+                .iter()
+                .map(|b| format!("{b:02x}"))
+                .collect::<String>()
+        });
     }
 
     #[test]

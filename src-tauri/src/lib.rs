@@ -1,4 +1,5 @@
 mod files;
+mod images;
 
 use std::path::{Path, PathBuf};
 
@@ -35,6 +36,8 @@ pub fn run() {
             files::rename_file,
             files::remove_empty_folders,
             files::save_file,
+            files::hash_file,
+            images::encode_webp,
         ])
         .setup(|app| {
             let config = app

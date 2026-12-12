@@ -7,7 +7,7 @@ import type { FileHost, Folder, ReadableFile } from './files'
 // ces dossiers. files.ts ne la prend que dans la construction Tauri : la web app ne l'embarque pas.
 
 /** Rust renvoie ses erreurs en texte : on en fait des Error, comme partout ailleurs dans Nomina. */
-async function invoke<T = void>(cmd: string, args?: InvokeArgs, options?: InvokeOptions): Promise<T> {
+export async function invoke<T = void>(cmd: string, args?: InvokeArgs, options?: InvokeOptions): Promise<T> {
   try {
     return await tauriInvoke<T>(cmd, args, options)
   } catch (e) {
@@ -41,6 +41,11 @@ export class DiskFile implements ReadableFile {
 
   arrayBuffer(): Promise<ArrayBuffer> {
     return invoke<ArrayBuffer>('read_file', { root: this.root, path: this.path, length: null })
+  }
+
+  /** Empreinte du contenu, calculée par Rust sur le disque : le fichier ne traverse pas l'interface. */
+  sha256(): Promise<string> {
+    return invoke<string>('hash_file', { root: this.root, path: this.path })
   }
 
   /** Les `length` premiers octets seulement. */

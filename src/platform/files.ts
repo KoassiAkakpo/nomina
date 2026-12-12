@@ -1,3 +1,4 @@
+import { sha256 } from '@/lib/duplicates'
 import type { Cell } from '@/lib/excel/read'
 import type { RenameTarget } from '@/lib/rename/apply'
 import type { ExistingEntry } from '@/lib/template'
@@ -23,6 +24,13 @@ export interface ReadableFile {
   readonly type: string
   arrayBuffer(): Promise<ArrayBuffer>
   readStart?(length: number): Promise<ArrayBuffer>
+  /** Empreinte SHA-256 calculée sans passer le contenu à l'interface (Rust, dans l'application). */
+  sha256?(): Promise<string>
+}
+
+/** Empreinte SHA-256 du contenu, en hexadécimal, pour comparer des fichiers. */
+export async function fileDigest(file: ReadableFile): Promise<string> {
+  return file.sha256 ? file.sha256() : sha256(await file.arrayBuffer())
 }
 
 /** Les `length` premiers octets d'un fichier (tout le fichier s'il est plus court). */

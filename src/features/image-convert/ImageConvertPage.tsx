@@ -1,3 +1,4 @@
+import { proxy } from 'comlink'
 import { ArrowRight, CheckCircle2, Download, ImageIcon, Loader2, Trash2 } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { FileDropZone } from '@/components/FileDropZone'
@@ -10,7 +11,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { formatSize, plural } from '@/lib/format'
 import { zipLazy } from '@/lib/zip'
 import { saveFile, saveLabel, saveWord } from '@/platform/files'
-import { canEncodeImage } from '@/platform/image-support'
+import { canEncodeImage, nativeEncoder } from '@/platform/image-support'
 import { imageWorker, thumbnailWorker } from '@/workers/image'
 import {
   buildConvertPlan,
@@ -125,11 +126,13 @@ export function ImageConvertPage() {
     const encode = async (index: number) => {
       const file = converted[index]
       try {
-        const out = await imageWorker().convert(file, isHeicName(file.name), {
-          mime: format.mime,
-          quality: options.quality,
-          maxSize: options.maxSize,
-        })
+        const encoder = nativeEncoder(format.mime)
+        const out = await imageWorker().convert(
+          file,
+          isHeicName(file.name),
+          { mime: format.mime, quality: options.quality, maxSize: options.maxSize },
+          encoder && proxy(encoder),
+        )
         outcomes.set(index, { size: out.data.byteLength, width: out.width, height: out.height, keptOriginal: out.keptOriginal })
         return out.data
       } catch (e) {

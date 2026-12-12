@@ -1,4 +1,5 @@
 import { expose, transfer } from 'comlink'
+import type { PixelEncoder } from '@/platform/image-support'
 import { stripImageMetadata, withoutMetadata } from '@/lib/image/metadata'
 import { fitWithin } from '@/lib/image/size'
 
@@ -35,8 +36,24 @@ async function decode(blob: Blob, heic: boolean): Promise<ImageBitmap> {
   return createImageBitmap(blob)
 }
 
+async function encodeCanvas(canvas: OffscreenCanvas, options: EncodeOptions): Promise<Uint8Array> {
+  const out = await canvas.convertToBlob({ type: options.mime, quality: options.quality })
+  // Un navigateur qui ne sait pas écrire ce format renvoie du PNG sans prévenir.
+  if (out.type !== options.mime) throw new Error(`ce navigateur ne sait pas enregistrer au format ${options.mime.replace('image/', '').toUpperCase()}`)
+  return new Uint8Array(await out.arrayBuffer())
+}
+
+async function encodePixels(ctx: OffscreenCanvasRenderingContext2D, width: number, height: number, quality: number, encode: PixelEncoder) {
+  const pixels = ctx.getImageData(0, 0, width, height).data
+  return new Uint8Array(await encode(transfer(pixels, [pixels.buffer]), width, height, quality))
+}
+
 const api = {
-  async convert(blob: Blob, heic: boolean, options: EncodeOptions): Promise<Encoded> {
+  /**
+   * `encode` : un encodeur du fil principal (Rust, dans l'application) pour un format que le moteur
+   * ne sait pas écrire. Il reçoit les pixels déjà redimensionnés.
+   */
+  async convert(blob: Blob, heic: boolean, options: EncodeOptions, encode?: PixelEncoder): Promise<Encoded> {
     let bitmap: ImageBitmap
     try {
       bitmap = await decode(blob, heic)
@@ -55,20 +72,18 @@ const api = {
     ctx.drawImage(bitmap, 0, 0, width, height)
     bitmap.close()
 
-    const out = await canvas.convertToBlob({ type: options.mime, quality: options.quality })
-    // Un navigateur qui ne sait pas écrire ce format renvoie du PNG sans prévenir.
-    if (out.type !== options.mime) throw new Error(`ce navigateur ne sait pas enregistrer au format ${options.mime.replace('image/', '').toUpperCase()}`)
+    const out = encode ? await encodePixels(ctx, width, height, options.quality, encode) : await encodeCanvas(canvas, options)
 
     // L'image réencodée n'a plus aucune métadonnée. L'original, s'il est plus léger, est gardé mais
     // nettoyé (GPS, appareil, date…), sans perte. S'il ne peut pas l'être, c'est la version réencodée qui part.
-    if (!resized && blob.type === options.mime && blob.size <= out.size) {
+    if (!resized && blob.type === options.mime && blob.size <= out.byteLength) {
       const stripped = stripImageMetadata(new Uint8Array(await blob.arrayBuffer()), options.mime)
-      if (stripped && stripped.byteLength <= out.size) {
+      if (stripped && stripped.byteLength <= out.byteLength) {
         const data = new Uint8Array(stripped)
         return transfer({ data, width, height, keptOriginal: true }, [data.buffer])
       }
     }
-    const data = new Uint8Array(withoutMetadata(new Uint8Array(await out.arrayBuffer()), options.mime))
+    const data = new Uint8Array(withoutMetadata(out, options.mime))
     return transfer({ data, width, height, keptOriginal: false }, [data.buffer])
   },
 

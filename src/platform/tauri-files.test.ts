@@ -132,3 +132,26 @@ describe('libellés des boutons qui enregistrent', () => {
     }
   })
 })
+
+describe('Rust là où il aide', () => {
+  it('l’empreinte d’un fichier du dossier est calculée par Rust, sans lire son contenu', async () => {
+    respond = (cmd) => (cmd === 'hash_file' ? 'abc123' : undefined)
+    const { fileDigest } = await import('./files')
+    expect(await fileDigest(new DiskFile(2, 'sous/a.jpg', 'a.jpg', 10, 0))).toBe('abc123')
+    expect(calls.map((c) => [c.cmd, c.args])).toEqual([['hash_file', { root: 2, path: 'sous/a.jpg' }]])
+    // Un File du navigateur garde le calcul côté interface.
+    expect(await fileDigest(new File(['abc'], 'a.txt'))).toBe('ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad')
+  })
+
+  it('envoie les pixels bruts à encode_webp, la taille et la qualité en en-têtes', async () => {
+    respond = () => new Uint8Array([1, 2, 3]).buffer
+    const { encodeWebp } = await import('./tauri-images')
+    const pixels = new Uint8ClampedArray(2 * 1 * 4).fill(9)
+    expect(await encodeWebp(pixels, 2, 1, 0.82)).toEqual(new Uint8Array([1, 2, 3]))
+    expect(calls[0]).toEqual({
+      cmd: 'encode_webp',
+      args: new Uint8Array(8).fill(9),
+      options: { headers: { 'x-largeur': '2', 'x-hauteur': '1', 'x-qualite': '0.82' } },
+    })
+  })
+})

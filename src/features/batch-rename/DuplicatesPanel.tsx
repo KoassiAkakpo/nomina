@@ -3,11 +3,11 @@ import { useState } from 'react'
 import { Step } from '@/components/Step'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
-import { findDuplicates, sha256, type DuplicateSearch } from '@/lib/duplicates'
+import { findDuplicates, type DuplicateSearch } from '@/lib/duplicates'
 import { formatSize, plural } from '@/lib/format'
 import { applyRenames, RenameError, type RenameOp } from '@/lib/rename/apply'
 import { renameLogCsv } from '@/lib/rename/log'
-import { saveFile, saveLabel, type Folder, type ReadableFile } from '@/platform/files'
+import { fileDigest, saveFile, saveLabel, type Folder, type ReadableFile } from '@/platform/files'
 import { filesToSetAside, setAsidePlan } from './duplicates'
 
 type Search =
@@ -57,7 +57,7 @@ export function DuplicatesPanel({ files, listing, onRemove, onChanged, onBusy }:
       // Un fichier à la fois en mémoire. L'empreinte est calculée dans le navigateur, rien n'est envoyé.
       const result = await findDuplicates(
         analysed,
-        async (i) => sha256(await analysed[i].arrayBuffer()),
+        (i) => fileDigest(analysed[i]),
         (done, total) => setSearch({ status: 'running', done, total }),
       )
       setSearch({ status: 'done', files: analysed, result })
