@@ -93,14 +93,24 @@ The service worker is off in development, so use `preview` to test anything rela
 
 Before the first end-to-end run on a new machine, install the browser with `npx playwright install chromium`.
 
-## Desktop app (in progress)
+## Desktop app
 
-A desktop version built with [Tauri](https://tauri.app) lives in [src-tauri/](src-tauri/). It wraps the same interface, ships everything inside the app (OCR, HEIC decoder, fonts) and blocks every network connection. It renames files in place on every OS (not just Chrome and Edge) and saves results through a native « Save as » dialog. It needs [Rust](https://www.rust-lang.org/tools/install).
+A desktop version built with [Tauri](https://tauri.app) lives in [src-tauri/](src-tauri/), for macOS, Windows and Linux. Installers are on the [Releases](https://github.com/KoassiAkakpo/nomina/releases) page. It wraps the same interface and ships everything inside the app (OCR, HEIC decoder, fonts). The page itself can't open any network connection; the app only asks GitHub whether a newer version exists, and installs it only if its signature checks out. It renames files in place on every OS (not just Chrome and Edge), saves results through a native « Save as » dialog, and writes WebP everywhere.
+
+Building it needs [Rust](https://www.rust-lang.org/tools/install).
 
 ```bash
 npm run tauri dev      # run it with hot reload
-npm run tauri build    # build the app and installers for your OS
+npm run tauri:build    # build the app and installers for your OS
 ```
+
+The app isn't signed by Apple or Microsoft yet, so the first launch shows a security warning (macOS: System Settings > Privacy & Security > Open Anyway; Windows: More info > Run anyway).
+
+### Releasing
+
+1. Bump `version` in [package.json](package.json) (the app reads it from there) and push.
+2. Run the **Publier une version** workflow (Actions tab). It builds the three OSes and creates a draft release with the installers and `latest.json`.
+3. Review the draft and publish it. Installed apps see the update once it's published.
 
 ## Deployment
 

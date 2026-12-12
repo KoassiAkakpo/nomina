@@ -13,9 +13,9 @@ const TINY_WEBP = 'UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEADsD+JaQAA3AAAAAA'
 
 type Call = { cmd: string; args: unknown; headers?: Record<string, string> }
 
-async function fakeApp(page: Page, folder: Record<string, string> = {}) {
+async function fakeApp(page: Page, folder: Record<string, string> = {}, update?: string) {
   await page.addInitScript(
-    ({ folder, webp }) => {
+    ({ folder, webp, update }) => {
       const calls: Call[] = []
       const text = new TextEncoder()
       Object.assign(window, {
@@ -46,6 +46,8 @@ async function fakeApp(page: Page, folder: Record<string, string> = {}) {
                 return `empreinte de ${folder[a.path]}`
               case 'read_file':
                 return text.encode(folder[a.path]).buffer
+              case 'plugin:updater|check':
+                return update ? { rid: 1, currentVersion: '0.1.0', version: update, rawJson: {} } : null
               default:
                 throw `commande inconnue : ${cmd}`
             }
@@ -53,7 +55,7 @@ async function fakeApp(page: Page, folder: Record<string, string> = {}) {
         },
       })
     },
-    { folder, webp: TINY_WEBP },
+    { folder, webp: TINY_WEBP, update },
   )
 }
 
@@ -101,4 +103,22 @@ test('cherche les doublons d’un dossier avec les empreintes de Rust, sans lire
   // Les trois font 5 octets : trois empreintes, et aucun contenu n'a traversé l'interface.
   expect(log.filter((c) => c.cmd === 'hash_file').map((c) => (c.args as { path: string }).path).sort()).toEqual(['a.txt', 'b.txt', 'copie de a.txt'])
   expect(log.filter((c) => c.cmd === 'read_file')).toEqual([])
+})
+
+test('propose une nouvelle version au lancement, et « Plus tard » la laisse de côté', async ({ page }) => {
+  await fakeApp(page, {}, '0.2.0')
+  await page.goto('/')
+  const banner = page.getByRole('status').filter({ hasText: 'Nomina 0.2.0 est disponible' })
+  await expect(banner).toBeVisible()
+  await expect(banner.getByRole('button', { name: 'Installer et redémarrer' })).toBeVisible()
+  await banner.getByRole('button', { name: 'Plus tard' }).click()
+  await expect(banner).toHaveCount(0)
+})
+
+test('ne dit rien quand l’application est à jour', async ({ page }) => {
+  await fakeApp(page)
+  await page.goto('/')
+  await expect(page.getByRole('tab', { name: 'Découper un PDF' })).toBeVisible()
+  await expect.poll(async () => (await calls(page)).some((c) => c.cmd === 'plugin:updater|check')).toBe(true)
+  await expect(page.getByText('est disponible')).toHaveCount(0)
 })

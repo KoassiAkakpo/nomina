@@ -5,6 +5,7 @@ import { PdfMergePage } from '@/features/pdf-merge/PdfMergePage'
 import { PdfSplitPage } from '@/features/pdf-split/PdfSplitPage'
 import { HeaderLinks } from '@/components/HeaderLinks'
 import { ThemePicker } from '@/components/ThemePicker'
+import { UpdateBanner } from '@/components/UpdateBanner'
 import { cn } from '@/lib/utils'
 
 const TOOLS = [
@@ -33,6 +34,8 @@ export default function App() {
           <ThemePicker />
         </div>
       </header>
+
+      <UpdateBanner />
 
       {/* Onglets d'intercalaire : l'onglet actif se raccorde à la feuille en dessous. */}
       <div role="tablist" className="relative z-10 -mb-px flex gap-1 overflow-x-auto px-2 sm:px-4">

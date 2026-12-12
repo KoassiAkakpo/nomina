@@ -1,7 +1,7 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
   "productName": "Nomina",
-  "version": "0.1.0",
+  "version": "../package.json",
   "identifier": "io.github.koassiakakpo.nomina",
   "build": {
     "frontendDist": "../dist-tauri",
@@ -56,6 +56,31 @@
     "longDescription": "Découper un PDF en fichiers nommés d’après un Excel, renommer des fichiers en masse, fusionner et tamponner des PDF, convertir des images. Tout se passe sur l’ordinateur : aucun fichier n’est envoyé nulle part.",
     "copyright": "© 2026 Koassi Akakpo",
     "license": "MIT",
-    "homepage": "https://github.com/KoassiAkakpo/nomina"
+    "homepage": "https://github.com/KoassiAkakpo/nomina",
+    "createUpdaterArtifacts": true,
+    "macOS": {
+      "signingIdentity": "-"
+    },
+    "windows": {
+      "wix": {
+        "language": "fr-FR"
+      },
+      "nsis": {
+        "languages": [
+          "French"
+        ]
+      }
+    }
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDA4ODc4RkUzNTA2MkQwRkIKUldUNzBHSlE0NCtIQ0NVT1NRYTc1b3NIQU4rZlJLN0pzbDl5YTNGYXI2RWNBaUZyellxcGRwNFAK",
+      "endpoints": [
+        "https://github.com/KoassiAkakpo/nomina/releases/latest/download/latest.json"
+      ],
+      "windows": {
+        "installMode": "passive"
+      }
+    }
   }
 }

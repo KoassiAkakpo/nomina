@@ -1,7 +1,14 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Ce que l'interface de Nomina a le droit de demander : le minimum de Tauri, et ouvrir un lien dans le navigateur.",
-  "windows": ["main"],
-  "permissions": ["core:default", "opener:default"]
+  "description": "Ce que l'interface de Nomina a le droit de demander : le minimum de Tauri, ouvrir un lien dans le navigateur, et installer une mise à jour (vérifiée par Rust) puis redémarrer.",
+  "windows": [
+    "main"
+  ],
+  "permissions": [
+    "core:default",
+    "opener:default",
+    "updater:default",
+    "process:allow-restart"
+  ]
 }

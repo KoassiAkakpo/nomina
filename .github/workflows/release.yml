@@ -1,0 +1,98 @@
+# Construit l'application pour macOS, Windows et Linux, et prépare une version en brouillon sur
+# GitHub avec les installeurs et le fichier des mises à jour (latest.json).
+#
+# Pour publier une version : monter "version" dans package.json, pousser, puis lancer ce workflow
+# (onglet Actions > « Publier une version » > Run workflow). Relire le brouillon et le publier :
+# les applications installées ne voient la mise à jour qu'une fois la version publiée.
+name: Publier une version
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: macos-latest
+            args: --target universal-apple-darwin
+          - platform: ubuntu-22.04
+            args: ''
+          - platform: windows-latest
+            args: ''
+    runs-on: ${{ matrix.platform }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          # Une seule application macOS pour les Mac Intel et Apple.
+          targets: ${{ matrix.platform == 'macos-latest' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: './src-tauri -> target'
+
+      - name: Bibliothèques système (Linux)
+        if: matrix.platform == 'ubuntu-22.04'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
+
+      # Avec le compte développeur Apple (secrets du dépôt), l'application est signée et notarisée :
+      # plus d'avertissement à l'ouverture. Sans, elle est signée « ad hoc » (signingIdentity "-").
+      - name: Signature Apple, quand le compte développeur est configuré
+        if: matrix.platform == 'macos-latest'
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          if [ -n "$APPLE_CERTIFICATE" ]; then
+            for name in APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_SIGNING_IDENTITY APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID; do
+              echo "$name=${!name}" >> "$GITHUB_ENV"
+            done
+            echo "Signature et notarisation Apple activées."
+          else
+            echo "Pas de compte développeur Apple configuré : signature ad hoc."
+          fi
+
+      - run: npm ci
+
+      - uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Signe les mises à jour : l'application refuse toute mise à jour sans cette signature.
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        with:
+          tagName: v__VERSION__
+          releaseName: Nomina __VERSION__
+          releaseDraft: true
+          prerelease: false
+          releaseBody: |
+            ## Installer Nomina
+
+            - **macOS** (Mac Intel et Apple) : `Nomina_…_universal.dmg`, puis glisser Nomina dans Applications.
+            - **Windows** : `Nomina_…_x64-setup.exe` (ou le `.msi`).
+            - **Linux** : `.AppImage` (rien à installer), ou `.deb` pour Debian et Ubuntu.
+
+            Tes fichiers ne quittent jamais ton ordinateur : l'application ne se connecte qu'à GitHub, pour savoir s'il existe une nouvelle version.
+
+            **Premier lancement.** L'application n'est pas encore signée par Apple ni par Microsoft, le système affiche donc un avertissement :
+            - macOS : ouvrir Nomina une première fois, puis Réglages Système > Confidentialité et sécurité > « Ouvrir quand même ».
+            - Windows : « Informations complémentaires » > « Exécuter quand même ».
+          includeUpdaterJson: true
+          args: ${{ matrix.args }}
